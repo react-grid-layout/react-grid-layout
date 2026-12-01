@@ -244,6 +244,47 @@ it("does not trigger drag callbacks before the v2 threshold", () => {
   expect(container.querySelector(".react-grid-placeholder")).toBeNull();
 });
 
+it("keeps an item's size while a drag is pending (#2354)", () => {
+  // The column pitch is (1118.4 - 5 * 12) / 6 + 12 = 188.4px, so the gutter
+  // correction trims the item at x: 4 by one pixel when it is at rest.
+  const { container } = render(
+    <Modern
+      width={1118.4}
+      layout={[
+        { i: "a", x: 0, y: 0, w: 2, h: 2 },
+        { i: "b", x: 2, y: 0, w: 2, h: 2 },
+        { i: "c", x: 4, y: 0, w: 2, h: 2 }
+      ]}
+      gridConfig={{ cols: 6, margin: [12, 12], containerPadding: [0, 0] }}
+      dragConfig={{ threshold: 3 }}
+    >
+      <div key="a">a</div>
+      <div key="b">b</div>
+      <div key="c">c</div>
+    </Modern>
+  );
+  const items = Array.from(
+    container.querySelectorAll<HTMLElement>(".react-grid-item")
+  );
+  const size = (item: HTMLElement) => [item.style.width, item.style.height];
+  expect(items.map(item => item.style.width)).toEqual([
+    "365px",
+    "365px",
+    "364px"
+  ]);
+  for (const item of items) {
+    const atRest = size(item);
+    mouse(item, "mousedown", 0, 0);
+    expect(item.classList).toContain("react-draggable-dragging");
+    expect(size(item)).toEqual(atRest);
+    mouse(document, "mousemove", 1, 1);
+    expect(size(item)).toEqual(atRest);
+    mouse(document, "mouseup", 1, 1);
+    expect(item.classList).not.toContain("react-draggable-dragging");
+    expect(size(item)).toEqual(atRest);
+  }
+});
+
 it("retains pixel drag bounds and resize min/max constraints", () => {
   const { container } = render(
     <Modern

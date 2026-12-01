@@ -856,13 +856,19 @@ function GridItemInner(props: GridItemProps): ReactElement {
   // Render
   // ============================================================================
 
+  // A press below the drag threshold has not started a drag, so draw the item
+  // from its grid position as at rest. The drag position skips the gutter
+  // correction, which changed the item's width by a pixel (#2354). The external
+  // drop preview still draws from the drag position.
+  const usesDragPosition =
+    dragging && (!dragPendingRef.current || Boolean(droppingPosition));
   const pos = calcGridItemPosition(
     positionParams,
     x,
     y,
     w,
     h,
-    dragging ? dragPositionRef.current : null,
+    usesDragPosition ? dragPositionRef.current : null,
     resizing ? resizePositionRef.current : null
   );
 
