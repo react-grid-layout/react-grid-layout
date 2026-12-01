@@ -285,6 +285,35 @@ it("keeps an item's size while a drag is pending (#2354)", () => {
   }
 });
 
+it("starts a pending drag from where a resize left the item", () => {
+  const grid = (width: number) => (
+    <Modern
+      width={width}
+      layout={[{ i: "a", x: 2, y: 0, w: 1, h: 1 }]}
+      gridConfig={{ cols: 6, margin: [0, 0], containerPadding: [0, 0] }}
+      dragConfig={{ threshold: 3 }}
+    >
+      <div key="a">a</div>
+    </Modern>
+  );
+  const { container, rerender } = render(grid(1200));
+  const item = container.querySelector<HTMLElement>(".react-grid-item")!;
+  expect(item.style.transform).toBe("translate(400px,0px)");
+  // jsdom has no layout, so report the item's drawn position.
+  item.getBoundingClientRect = () =>
+    ({
+      left: Number(/translate\((-?[\d.]+)px/.exec(item.style.transform)![1]),
+      top: 0
+    }) as DOMRect;
+  mouse(item, "mousedown", 0, 0);
+  rerender(grid(600));
+  expect(item.style.transform).toBe("translate(200px,0px)");
+  mouse(document, "mousemove", 3, 0);
+  expect(item.style.transform).toBe("translate(203px,0px)");
+  mouse(document, "mouseup", 3, 0);
+  expect(item.style.transform).toBe("translate(200px,0px)");
+});
+
 it("retains pixel drag bounds and resize min/max constraints", () => {
   const { container } = render(
     <Modern
