@@ -292,9 +292,6 @@ function GridItemInner(props: GridItemProps): ReactElement {
   const dragPendingRef = useRef(false);
   const initialDragClientRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const thresholdExceededRef = useRef(false);
-  // Grid position of the item when a pending drag began, so the drag origin
-  // can follow a layout change made before the threshold is passed.
-  const pendingGridPositionRef = useRef<PartialPosition>({ left: 0, top: 0 });
   // Auto-scroll controller for edge-scroll during drag (#2232)
   const edgeScrollRef = useRef<EdgeScrollController | null>(null);
   // Also stop it on unmount: the dropping placeholder is unmounted on drop
@@ -463,8 +460,6 @@ function GridItemInner(props: GridItemProps): ReactElement {
         };
         dragPendingRef.current = true;
         thresholdExceededRef.current = false;
-        const { left, top } = calcGridItemPosition(positionParams, x, y, w, h);
-        pendingGridPositionRef.current = { left, top };
         setDragging(true);
         return; // Don't call onDragStartProp yet
       }
@@ -500,11 +495,7 @@ function GridItemInner(props: GridItemProps): ReactElement {
       constraints,
       effectiveLayoutItem,
       getConstraintContext,
-      i,
-      x,
-      y,
-      w,
-      h
+      i
     ]
   );
 
@@ -529,22 +520,21 @@ function GridItemInner(props: GridItemProps): ReactElement {
         thresholdExceededRef.current = true;
         dragPendingRef.current = false;
 
-        // The item was drawn from its grid position while pending, so if the
-        // grid moved it (e.g. the container resized), start the drag from
-        // where it is now rather than where it was pressed. An external drop
-        // preview is drawn from the drag position, so it keeps its origin.
+        // The item was drawn from its grid position while pending, so start
+        // the drag from there rather than from the position measured at
+        // press. They differ if the grid moved the item in between (e.g. the
+        // container resized) or if the press caught it mid-transition. An
+        // external drop preview is drawn from the drag position, so it keeps
+        // its origin.
         if (!droppingPosition) {
-          const now = calcGridItemPosition(positionParams, x, y, w, h);
-          dragPositionRef.current = {
-            left:
-              dragPositionRef.current.left +
-              now.left -
-              pendingGridPositionRef.current.left,
-            top:
-              dragPositionRef.current.top +
-              now.top -
-              pendingGridPositionRef.current.top
-          };
+          const { left, top } = calcGridItemPosition(
+            positionParams,
+            x,
+            y,
+            w,
+            h
+          );
+          dragPositionRef.current = { left, top };
         }
 
         // Call onDragStartProp now that threshold is exceeded

@@ -314,6 +314,28 @@ it("starts a pending drag from where a resize left the item", () => {
   expect(item.style.transform).toBe("translate(200px,0px)");
 });
 
+it("starts a pending drag from the grid position, not a mid-transition one", () => {
+  const { container } = render(
+    <Modern
+      width={1200}
+      layout={[{ i: "a", x: 2, y: 0, w: 1, h: 1 }]}
+      gridConfig={{ cols: 6, margin: [0, 0], containerPadding: [0, 0] }}
+      dragConfig={{ threshold: 3 }}
+    >
+      <div key="a">a</div>
+    </Modern>
+  );
+  const item = container.querySelector<HTMLElement>(".react-grid-item")!;
+  expect(item.style.transform).toBe("translate(400px,0px)");
+  // The press lands while a CSS transition still shows the item at 300px.
+  item.getBoundingClientRect = () => ({ left: 300, top: 0 }) as DOMRect;
+  mouse(item, "mousedown", 0, 0);
+  expect(item.style.transform).toBe("translate(400px,0px)");
+  mouse(document, "mousemove", 3, 0);
+  expect(item.style.transform).toBe("translate(403px,0px)");
+  mouse(document, "mouseup", 3, 0);
+});
+
 it("retains pixel drag bounds and resize min/max constraints", () => {
   const { container } = render(
     <Modern
