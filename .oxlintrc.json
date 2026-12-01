@@ -16,7 +16,8 @@
     "test/e2e/harness-dist/**/*",
     "test-results/**/*",
     "playwright-report/**/*",
-    "examples/*.js"
+    "examples/*.js",
+    ".claude/**/*"
   ],
   "rules": {
     "constructor-super": "error",

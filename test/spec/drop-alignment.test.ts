@@ -291,13 +291,9 @@ describe("PR #2167 - Drop item alignment", () => {
       // as if the grid's origin is at (50 + 0, 100 + 40) = (50, 140) relative
       // to the pointer. Without scroll compensation, it'd use (50, 100).
       const scrollTop = 40;
-      const scrollLeft = 0;
       const gridRect = { left: 50, top: 100 };
-      const e_clientX = 250;
       const e_clientY = 180;
-      const dragOffsetX = 0;
       const dragOffsetY = 0;
-      const itemCenterOffsetX = 44; // ~half of 1x1 pixel width
       const itemCenterOffsetY = 15; // ~half of 1x1 pixel height
 
       // Without scroll:

@@ -3,6 +3,7 @@ examples/
 __mocks__/
 flow-typed/
 codemaps/
+.claude/
 
 # Golden files keep one item or interaction step per line for reviewable diffs.
 test/golden/__golden__/

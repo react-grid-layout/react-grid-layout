@@ -1426,6 +1426,7 @@ function GridLayout(props: ResolvedGridLayoutProps): ReactElement {
       isDraggable,
       isResizable,
       isBounded,
+      dragAllowMobileScroll,
       dragEnableUserSelectHack,
       resizeEnableUserSelectHack,
       useCSSTransforms,
