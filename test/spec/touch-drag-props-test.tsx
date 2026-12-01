@@ -20,6 +20,7 @@ jest.mock("react-draggable", () => {
 
 import { GridItem, type GridItemProps } from "../../src/react/index";
 import ResponsiveReactGridLayout from "../../src/legacy/ResponsiveReactGridLayout";
+import GridLayout from "../../src/react/components/GridLayout";
 
 describe("#1793 allowMobileScroll forwarding", () => {
   beforeEach(() => {
@@ -94,5 +95,29 @@ describe("#1793 allowMobileScroll through ResponsiveReactGridLayout", () => {
   it("forwards the flat prop through dragConfig to DraggableCore", () => {
     const coreProps = renderResponsive({ allowMobileScroll: true });
     expect(coreProps.allowMobileScroll).toBe(true);
+  });
+});
+
+describe("dragConfig.allowMobileScroll changes after mount", () => {
+  beforeEach(() => {
+    captured.length = 0;
+  });
+
+  it("reaches items already rendered", () => {
+    const layout = [{ i: "a", x: 0, y: 0, w: 2, h: 2 }];
+    const children = [<div key="a">a</div>];
+    const grid = (allowMobileScroll: boolean) => (
+      <GridLayout
+        width={1200}
+        layout={layout}
+        dragConfig={{ allowMobileScroll }}
+      >
+        {children}
+      </GridLayout>
+    );
+    const { rerender } = render(grid(false));
+    expect(captured[captured.length - 1].allowMobileScroll).toBe(false);
+    rerender(grid(true));
+    expect(captured[captured.length - 1].allowMobileScroll).toBe(true);
   });
 });
