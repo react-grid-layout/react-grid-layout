@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.4.0 (unreleased)
+## 2.4.0 (Dec 1, 2026)
 
 No breaking changes. If you save layouts, read the first item under Bug Fixes: an item saved outside the current `cols` now moves inside the grid when it loads, and `onLayoutChange` reports it.
 
