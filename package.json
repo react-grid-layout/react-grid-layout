@@ -90,7 +90,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git@github.com:STRML/react-grid-layout.git"
+    "url": "git+https://github.com/react-grid-layout/react-grid-layout.git"
   },
   "keywords": [
     "react",
