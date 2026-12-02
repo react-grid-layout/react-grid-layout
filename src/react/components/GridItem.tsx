@@ -13,7 +13,11 @@ import React, {
   type ReactElement,
   type CSSProperties
 } from "react";
-import { DraggableCore, type DraggableEventHandler } from "react-draggable";
+import {
+  DraggableCore,
+  type DraggableEvent,
+  type DraggableEventHandler
+} from "react-draggable";
 import { Resizable } from "react-resizable";
 import {
   createEdgeScrollController,
@@ -60,6 +64,18 @@ import {
 // ============================================================================
 
 type PartialPosition = { top: number; left: number };
+
+// Track the same touch as DraggableCore, even if another finger moves first.
+function getDragPointer(event: DraggableEvent, touchId?: number) {
+  if (!("changedTouches" in event)) return event;
+  for (const list of [event.targetTouches ?? [], event.changedTouches]) {
+    for (let i = 0; i < list.length; i++) {
+      const touch = list[i]!;
+      if (touchId === undefined || touch.identifier === touchId) return touch;
+    }
+  }
+  return null;
+}
 
 export type GridItemCallback<Data extends GridDragEvent | GridResizeEvent> = (
   i: string,
@@ -290,7 +306,11 @@ function GridItemInner(props: GridItemProps): ReactElement {
   // Drag threshold tracking (#2217)
   // Tracks whether we're waiting to exceed the threshold before starting the drag
   const dragPendingRef = useRef(false);
-  const initialDragClientRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const initialDragClientRef = useRef<{
+    x: number;
+    y: number;
+    touchId?: number;
+  }>({ x: 0, y: 0 });
   const thresholdExceededRef = useRef(false);
   // Auto-scroll controller for edge-scroll during drag (#2232)
   const edgeScrollRef = useRef<EdgeScrollController | null>(null);
@@ -407,6 +427,15 @@ function GridItemInner(props: GridItemProps): ReactElement {
       const { offsetParent } = node;
       if (!offsetParent) return;
 
+      const pointer = getDragPointer(e);
+      if (!pointer) return;
+      const { clientX, clientY } = pointer;
+      initialDragClientRef.current = {
+        x: clientX,
+        y: clientY,
+        touchId: "identifier" in pointer ? pointer.identifier : undefined
+      };
+
       const parentRect = offsetParent.getBoundingClientRect();
       const clientRect = node.getBoundingClientRect();
 
@@ -418,12 +447,11 @@ function GridItemInner(props: GridItemProps): ReactElement {
       // Use custom positionStrategy.calcDragPosition() if provided (#2217)
       let newPosition: PartialPosition;
       if (positionStrategy?.calcDragPosition) {
-        const mouseEvent = e as unknown as MouseEvent;
         const rawPosition = positionStrategy.calcDragPosition(
-          mouseEvent.clientX,
-          mouseEvent.clientY,
-          mouseEvent.clientX - clientRect.left,
-          mouseEvent.clientY - clientRect.top
+          clientX,
+          clientY,
+          clientX - clientRect.left,
+          clientY - clientRect.top
         );
 
         // calcDragPosition returns scaled absolute position,
@@ -444,20 +472,15 @@ function GridItemInner(props: GridItemProps): ReactElement {
       // Start edge auto-scroll (#2232). Walk up from the dragged element
       // (not offsetParent): offsetParent is the nearest positioned ancestor,
       // which may skip an overflow:auto wrapper that is not positioned.
-      if (!edgeScrollRef.current) {
-        edgeScrollRef.current = createEdgeScrollController(
-          node instanceof HTMLElement ? node : null
-        );
-      }
+      edgeScrollRef.current?.stop();
+      edgeScrollRef.current = createEdgeScrollController(
+        node instanceof HTMLElement ? node : null,
+        initialDragClientRef.current.touchId
+      );
 
       // Threshold support (#2217) - if threshold is set, delay calling onDragStartProp
-      // until the mouse has moved at least `dragThreshold` pixels
+      // until the pointer has moved at least `dragThreshold` pixels
       if (dragThreshold > 0) {
-        const mouseEvent = e as unknown as MouseEvent;
-        initialDragClientRef.current = {
-          x: mouseEvent.clientX,
-          y: mouseEvent.clientY
-        };
         dragPendingRef.current = true;
         thresholdExceededRef.current = false;
         setDragging(true);
@@ -503,12 +526,14 @@ function GridItemInner(props: GridItemProps): ReactElement {
     (e, { node, deltaX, deltaY }) => {
       if (!onDragProp || !dragging) return;
 
-      const mouseEvent = e as unknown as MouseEvent;
+      const pointer = getDragPointer(e, initialDragClientRef.current.touchId);
+      if (!pointer) return;
+      const { clientX, clientY } = pointer;
 
       // Threshold support (#2217) - check if we've exceeded the threshold
       if (dragPendingRef.current && !thresholdExceededRef.current) {
-        const dx = mouseEvent.clientX - initialDragClientRef.current.x;
-        const dy = mouseEvent.clientY - initialDragClientRef.current.y;
+        const dx = clientX - initialDragClientRef.current.x;
+        const dy = clientY - initialDragClientRef.current.y;
         const distance = Math.hypot(dx, dy);
 
         if (distance < dragThreshold) {
@@ -543,7 +568,7 @@ function GridItemInner(props: GridItemProps): ReactElement {
       }
 
       // Feed edge auto-scroll with the pointer position (#2232)
-      edgeScrollRef.current?.feed(mouseEvent.clientX, mouseEvent.clientY);
+      edgeScrollRef.current?.feed(clientX, clientY);
 
       let top = dragPositionRef.current.top + deltaY;
       let left = dragPositionRef.current.left + deltaX;

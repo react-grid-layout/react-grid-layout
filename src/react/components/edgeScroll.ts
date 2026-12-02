@@ -41,7 +41,8 @@ function getNearestScrollable(node: HTMLElement | null): HTMLElement | null {
 }
 
 export function createEdgeScrollController(
-  node: HTMLElement | null
+  node: HTMLElement | null,
+  touchId?: number
 ): EdgeScrollController {
   const scrollContainer: HTMLElement | null = getNearestScrollable(node);
   let rafId: number | null = null;
@@ -88,6 +89,25 @@ export function createEdgeScrollController(
     }
   }
 
+  function stop() {
+    running = false;
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    if (touchId !== undefined)
+      node?.removeEventListener("touchcancel", onTouchCancel, true);
+  }
+
+  function onTouchCancel(event: TouchEvent) {
+    if (Array.from(event.changedTouches).some(t => t.identifier === touchId))
+      stop();
+  }
+
+  // DraggableCore calls onStop for touchend, but not when the browser cancels a touch.
+  if (touchId !== undefined)
+    node?.addEventListener("touchcancel", onTouchCancel, true);
+
   return {
     feed(clientX: number, clientY: number) {
       lastX = clientX;
@@ -97,12 +117,6 @@ export function createEdgeScrollController(
         rafId = requestAnimationFrame(step);
       }
     },
-    stop() {
-      running = false;
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-    }
+    stop
   };
 }
