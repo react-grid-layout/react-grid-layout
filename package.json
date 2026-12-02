@@ -1,6 +1,6 @@
 {
   "name": "react-grid-layout",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "A draggable and resizable grid layout with responsive breakpoints, for React.",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
@@ -90,7 +90,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git@github.com:STRML/react-grid-layout.git"
+    "url": "git+https://github.com/react-grid-layout/react-grid-layout.git"
   },
   "keywords": [
     "react",

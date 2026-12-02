@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.4.0 (unreleased)
+## 2.4.0 (Dec 1, 2026)
 
 No breaking changes. If you save layouts, read the first item under Bug Fixes: an item saved outside the current `cols` now moves inside the grid when it loads, and `onLayoutChange` reports it.
 
@@ -56,6 +56,7 @@ The `/legacy` entry keeps `droppingItem`, `onDropDragOver` and `data-grid` and d
 - **onLayoutChange**: Fires once per drag, resize or Responsive compactor swap. Every changed drag or resize stop called it twice with the same layout: once from the stop handler and again a render later. A drag that ends where it started now reports nothing, in free-form grids too, and a compactor swap that leaves every item in place reports nothing. [#1984](https://github.com/react-grid-layout/react-grid-layout/issues/1984)
 - **onDrag**: The `placeholder` argument and the rendered placeholder now show where this event lands the item. They lagged one event behind.
 - **Responsive**: A breakpoint with `cols` but no saved layout is still generated from the nearest saved one (`md` from `lg`), and the copy is now bounded to the target breakpoint's `cols`. [#2337](https://github.com/react-grid-layout/react-grid-layout/pull/2337)
+- **dragConfig.allowMobileScroll**: Changing it after mount now reaches items already on screen. They kept the first-render value until something else re-rendered the grid.
 - **Drag and resize rendering**: The active item only moved on screen when it crossed a grid cell, so it jumped from step to step instead of tracking the pointer. It now renders between steps. Idle items stay memoized. [#2303](https://github.com/react-grid-layout/react-grid-layout/issues/2303), [#2304](https://github.com/react-grid-layout/react-grid-layout/pull/2304)
 - **Scaled containers**: Dragging inside a container with `transform: scale()` and `createScaledStrategy` placed the item away from the cursor. The scaled drag position ignored the parent's offset; it is now relative to the parent, matching the unscaled path. [#2231](https://github.com/react-grid-layout/react-grid-layout/issues/2231), [#2253](https://github.com/react-grid-layout/react-grid-layout/pull/2253)
 - **Drop from outside**: An item dragged in from outside landed below the item it was dropped on instead of pushing it down, so you couldn't drop a new item above the topmost one. Since 2.3.0 every `dragover` wrote the dropping item's position straight into the layout, so the collision step found it already in place and pushed nothing. `dragover` now goes through the same move and compaction step as an internal drag. [#2313](https://github.com/react-grid-layout/react-grid-layout/issues/2313), [#2334](https://github.com/react-grid-layout/react-grid-layout/pull/2334)
