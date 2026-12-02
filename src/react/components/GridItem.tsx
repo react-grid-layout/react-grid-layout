@@ -520,6 +520,23 @@ function GridItemInner(props: GridItemProps): ReactElement {
         thresholdExceededRef.current = true;
         dragPendingRef.current = false;
 
+        // The item was drawn from its grid position while pending, so start
+        // the drag from there rather than from the position measured at
+        // press. They differ if the grid moved the item in between (e.g. the
+        // container resized) or if the press caught it mid-transition. An
+        // external drop preview is drawn from the drag position, so it keeps
+        // its origin.
+        if (!droppingPosition) {
+          const { left, top } = calcGridItemPosition(
+            positionParams,
+            x,
+            y,
+            w,
+            h
+          );
+          dragPositionRef.current = { left, top };
+        }
+
         // Call onDragStartProp now that threshold is exceeded
         if (onDragStartProp) {
           const rawPos = calcXYRaw(
@@ -595,6 +612,9 @@ function GridItemInner(props: GridItemProps): ReactElement {
       margin,
       positionParams,
       containerWidth,
+      droppingPosition,
+      x,
+      y,
       w,
       i,
       constraints,
@@ -856,13 +876,19 @@ function GridItemInner(props: GridItemProps): ReactElement {
   // Render
   // ============================================================================
 
+  // A press below the drag threshold has not started a drag, so draw the item
+  // from its grid position as at rest. The drag position skips the gutter
+  // correction, which changed the item's width by a pixel (#2354). The external
+  // drop preview still draws from the drag position.
+  const usesDragPosition =
+    dragging && (!dragPendingRef.current || Boolean(droppingPosition));
   const pos = calcGridItemPosition(
     positionParams,
     x,
     y,
     w,
     h,
-    dragging ? dragPositionRef.current : null,
+    usesDragPosition ? dragPositionRef.current : null,
     resizing ? resizePositionRef.current : null
   );
 

@@ -416,28 +416,25 @@ describe("bounded probes of known bugs", () => {
     );
   });
 
-  it.each(["transform", "scaled"])(
-    "pins touch threshold and NaN position: %s",
-    strategy => {
-      const f = mountGrid({
-        variant: {
-          name: strategy,
-          compact: null,
-          strategy: strategy as "transform" | "scaled"
-        }
-      });
-      const pointer = createPointer({ kind: "touch", step: f.step });
-      pointer.down(f.item("a"), { x: 20, y: 20 });
-      pointer.move({ x: 21, y: 20 });
-      pointer.move({ x: 70, y: 30 });
-      pointer.up();
-      finish(
-        "touch-threshold-nan",
-        f,
-        "touch-mouse-coordinates: TouchEvent clientX/Y are undefined, skipping threshold and producing NaN with scaled strategy"
-      );
-    }
-  );
+  it.each(["transform", "scaled"])("pins touch threshold: %s", strategy => {
+    const f = mountGrid({
+      variant: {
+        name: strategy,
+        compact: null,
+        strategy: strategy as "transform" | "scaled"
+      }
+    });
+    const pointer = createPointer({ kind: "touch", step: f.step });
+    pointer.down(f.item("a"), { x: 20, y: 20 });
+    pointer.move({ x: 21, y: 20 });
+    pointer.move({ x: 70, y: 30 });
+    pointer.up();
+    finish(
+      "touch-threshold-nan",
+      f,
+      "touch-mouse-coordinates: TouchEvent clientX/Y are undefined, so a touch drag skips the threshold"
+    );
+  });
 
   it("stops the edge-scroll rAF loop when an item unmounts during drag", () => {
     const pending = new Map<number, FrameRequestCallback>();

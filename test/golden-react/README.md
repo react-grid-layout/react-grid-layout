@@ -109,7 +109,7 @@ Changing a known-bug golden requires the same explanation as any other diff.
 | ------------------------------ | ------------------------------------------------------------- |
 | `memo-ignored-props`           | handles, static class, and drag-start closure stay stale      |
 | `north-overlap-snap`           | north growth overlaps above, then snaps on stop               |
-| `touch-mouse-coordinates`      | touch skips threshold; scaled touch produces NaN              |
+| `touch-mouse-coordinates`      | touch skips threshold                                         |
 | `hook-inline-layout-loop`      | inline layout never converges; a finite render cap catches it |
 | `dropping-no-stop`             | dropping item emits drag start/move without stop              |
 | `legacy-responsive-threshold`  | legacy Responsive retains the v2 threshold                    |
