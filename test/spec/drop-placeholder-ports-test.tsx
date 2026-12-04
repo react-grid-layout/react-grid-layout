@@ -3,7 +3,52 @@ import { act, render } from "@testing-library/react";
 import { getAllCollisions, noCompactor } from "../../src/core";
 import type { Layout } from "../../src/core/types";
 import { GridLayout } from "../../src/react/components/GridLayout";
+import { ResponsiveGridLayout } from "../../src/react/components/ResponsiveGridLayout";
 import { dropExternal } from "../golden-react/drop";
+
+test("responsive drag placeholder forwards data and ARIA attributes", () => {
+  const view = render(
+    <ResponsiveGridLayout
+      width={1200}
+      layouts={{ lg: [{ i: "a", x: 0, y: 0, w: 2, h: 2 }] }}
+      dragConfig={{ threshold: 0 }}
+      placeholderProps={{ "data-testid": "grid-drop-gap", "aria-hidden": true }}
+    >
+      <div key="a" />
+    </ResponsiveGridLayout>
+  );
+  const item = view.container.querySelector(".react-grid-item")!;
+  try {
+    act(() => {
+      item.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          button: 0,
+          clientX: 0,
+          clientY: 0
+        })
+      );
+      document.dispatchEvent(
+        new MouseEvent("mousemove", {
+          bubbles: true,
+          buttons: 1,
+          clientX: 20,
+          clientY: 20
+        })
+      );
+    });
+    const placeholder = view.container.querySelector(".react-grid-placeholder");
+    expect(placeholder).not.toBeNull();
+    expect(placeholder?.getAttribute("data-testid")).toBe("grid-drop-gap");
+    expect(placeholder?.getAttribute("aria-hidden")).toBe("true");
+  } finally {
+    act(() => {
+      document.dispatchEvent(
+        new MouseEvent("mouseup", { bubbles: true, clientX: 20, clientY: 20 })
+      );
+    });
+  }
+});
 
 // #2265: an external drop over a full grid with preventCollision must not
 // overlap the items it lands on.
