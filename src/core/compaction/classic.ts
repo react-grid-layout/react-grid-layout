@@ -57,8 +57,7 @@ function resolveCollision(
   itemIndex: number
 ): void {
   const { layout } = context;
-  // The item being compacted is a clone, so the index does not track it.
-  const pending = context.pending;
+  const pending = context.pending; // does not track the clone being compacted
   const tracked = pending !== undefined && layout[itemIndex] === item;
   if (tracked) pending.remove(itemIndex);
   item[axis.pos] += 1;

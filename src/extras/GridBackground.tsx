@@ -1,9 +1,4 @@
-/**
- * GridBackground component
- *
- * Renders an SVG grid background that aligns with GridLayout cells.
- * Use this to visualize the grid structure behind your layout.
- */
+/** An SVG background that aligns with GridLayout cells. */
 
 import * as React from "react";
 import { useMemo } from "react";
@@ -11,73 +6,28 @@ import { calcGridCellDimensions } from "../core/calculate.js";
 import type { GridCellConfig } from "../core/calculate.js";
 
 export interface GridBackgroundProps extends GridCellConfig {
-  /**
-   * Number of rows to display. If "auto", calculates based on height.
-   * @default 10
-   */
+  /** Rows to draw, or "auto" to fill `height`. @default 10 */
   rows?: number | "auto";
-
-  /**
-   * Height of the background in pixels. Used when rows="auto".
-   */
+  /** Height in pixels, used when rows="auto" */
   height?: number;
-
-  /**
-   * Color of the grid cell backgrounds.
-   * @default "#e0e0e0"
-   */
+  /** Cell fill. @default "#e0e0e0" */
   color?: string;
-
-  /**
-   * Border radius of grid cells in pixels.
-   * @default 4
-   */
+  /** Cell corner radius in pixels. @default 4 */
   borderRadius?: number;
-
-  /**
-   * Additional CSS class name.
-   */
   className?: string;
-
-  /**
-   * Additional inline styles.
-   */
   style?: React.CSSProperties;
 }
 
 /**
- * SVG grid background component.
- *
- * Renders a visual grid that aligns with GridLayout cells. Position this
- * behind your GridLayout using CSS positioning.
+ * Position this behind a GridLayout with the same metrics, inside a
+ * `position: relative` container.
  *
  * @example
  * ```tsx
- * import { GridBackground } from 'react-grid-layout/extras';
- *
- * function MyGrid() {
- *   const { width, containerRef, mounted } = useContainerWidth();
- *
- *   return (
- *     <div ref={containerRef} style={{ position: 'relative' }}>
- *       {mounted && (
- *         <>
- *           <GridBackground
- *             width={width}
- *             cols={12}
- *             rowHeight={30}
- *             margin={[10, 10]}
- *             rows={10}
- *             color="#f0f0f0"
- *           />
- *           <GridLayout width={width} gridConfig={{ cols: 12, rowHeight: 30 }}>
- *             {children}
- *           </GridLayout>
- *         </>
- *       )}
- *     </div>
- *   );
- * }
+ * <GridBackground width={width} cols={12} rowHeight={30} rows={10} />
+ * <GridLayout width={width} gridConfig={{ cols: 12, rowHeight: 30 }}>
+ *   {children}
+ * </GridLayout>
  * ```
  */
 export function GridBackground({
@@ -105,40 +55,27 @@ export function GridBackground({
     [width, cols, rowHeight, margin, containerPadding]
   );
 
-  // Calculate number of rows
-  const rowCount = useMemo(() => {
-    if (rows !== "auto") return rows;
-    if (height) {
-      // Calculate rows that fit in the given height
-      const padding = containerPadding ?? margin;
-      return Math.ceil(
-        (height - padding[1] * 2 + margin[1]) / (rowHeight + margin[1])
-      );
-    }
-    return 10;
-  }, [rows, height, rowHeight, margin, containerPadding]);
+  const padding = containerPadding ?? margin;
+  let rowCount = 10;
+  if (rows !== "auto") rowCount = rows;
+  else if (height) {
+    rowCount = Math.ceil(
+      (height - padding[1] * 2 + margin[1]) / (rowHeight + margin[1])
+    );
+  }
+  const totalHeight =
+    padding[1] * 2 + rowCount * rowHeight + (rowCount - 1) * margin[1];
 
-  // Calculate total height
-  const totalHeight = useMemo(() => {
-    const padding = containerPadding ?? margin;
-    return padding[1] * 2 + rowCount * rowHeight + (rowCount - 1) * margin[1];
-  }, [rowCount, rowHeight, margin, containerPadding]);
-
-  // Generate cell rectangles
   const cells = useMemo(() => {
     const rects: React.ReactElement[] = [];
     const { cellWidth, cellHeight, offsetX, offsetY, gapX, gapY } = dims;
-
     for (let row = 0; row < rowCount; row++) {
       for (let col = 0; col < cols; col++) {
-        const x = offsetX + col * (cellWidth + gapX);
-        const y = offsetY + row * (cellHeight + gapY);
-
         rects.push(
           <rect
             key={`${row}-${col}`}
-            x={x}
-            y={y}
+            x={offsetX + col * (cellWidth + gapX)}
+            y={offsetY + row * (cellHeight + gapY)}
             width={cellWidth}
             height={cellHeight}
             rx={borderRadius}
@@ -148,7 +85,6 @@ export function GridBackground({
         );
       }
     }
-
     return rects;
   }, [dims, rowCount, cols, borderRadius, color]);
 

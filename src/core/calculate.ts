@@ -1,21 +1,10 @@
-/**
- * Grid calculation utilities.
- *
- * These functions convert between grid units and pixel positions.
- */
+/** Conversions between grid units and pixels. */
 
 import type { Position, ResizeHandleAxis } from "./types.js";
 import { clamp } from "./geometry/rect.js";
 
 export { clamp } from "./geometry/rect.js";
 
-// ============================================================================
-// Types
-// ============================================================================
-
-/**
- * Parameters needed for position calculations.
- */
 export interface PositionParams {
   readonly margin: readonly [number, number];
   readonly containerPadding: readonly [number, number];
@@ -25,16 +14,7 @@ export interface PositionParams {
   readonly maxRows: number;
 }
 
-// ============================================================================
-// Grid Column/Row Calculations
-// ============================================================================
-
-/**
- * Calculate the width of a single grid column in pixels.
- *
- * @param positionParams - Grid parameters
- * @returns Column width in pixels
- */
+/** Width of one grid column in pixels. */
 export function calcGridColWidth(positionParams: PositionParams): number {
   const { margin, containerPadding, containerWidth, cols } = positionParams;
   return (
@@ -42,18 +22,7 @@ export function calcGridColWidth(positionParams: PositionParams): number {
   );
 }
 
-/**
- * Calculate the pixel size for a grid unit dimension (width or height).
- *
- * Can be called as:
- * - calcGridItemWHPx(w, colWidth, margin[0]) for width
- * - calcGridItemWHPx(h, rowHeight, margin[1]) for height
- *
- * @param gridUnits - Size in grid units
- * @param colOrRowSize - Column width or row height in pixels
- * @param marginPx - Margin between items in pixels
- * @returns Size in pixels
- */
+/** Pixel size of `gridUnits` columns or rows, including inner margins. */
 export function calcGridItemWHPx(
   gridUnits: number,
   colOrRowSize: number,
@@ -66,23 +35,9 @@ export function calcGridItemWHPx(
   );
 }
 
-// ============================================================================
-// Position Calculations
-// ============================================================================
-
 /**
- * Calculate pixel position for a grid item.
- *
- * Returns left, top, width, height in pixels.
- *
- * @param positionParams - Grid parameters
- * @param x - X coordinate in grid units
- * @param y - Y coordinate in grid units
- * @param w - Width in grid units
- * @param h - Height in grid units
- * @param dragPosition - If present, use exact left/top from drag callbacks
- * @param resizePosition - If present, use exact dimensions from resize callbacks
- * @returns Position in pixels
+ * Pixel position of a grid item. Drag and resize positions, when given, are
+ * used exactly in place of the grid-unit values.
  */
 export function calcGridItemPosition(
   positionParams: PositionParams,
@@ -100,114 +55,44 @@ export function calcGridItemPosition(
 ): Position {
   const { margin, containerPadding, rowHeight } = positionParams;
   const colWidth = calcGridColWidth(positionParams);
+  const exact = dragPosition || resizePosition;
 
-  let width: number;
-  let height: number;
-  let top: number;
-  let left: number;
+  let width = resizePosition
+    ? Math.round(resizePosition.width)
+    : calcGridItemWHPx(w, colWidth, margin[0]);
+  let height = resizePosition
+    ? Math.round(resizePosition.height)
+    : calcGridItemWHPx(h, rowHeight, margin[1]);
+  const top = Math.round(
+    exact ? exact.top : (rowHeight + margin[1]) * y + containerPadding[1]
+  );
+  const left = Math.round(
+    exact ? exact.left : (colWidth + margin[0]) * x + containerPadding[0]
+  );
 
-  // If resizing, use the exact width and height from resize callbacks
-  if (resizePosition) {
-    width = Math.round(resizePosition.width);
-    height = Math.round(resizePosition.height);
-  } else {
-    // Calculate from grid units
-    width = calcGridItemWHPx(w, colWidth, margin[0]);
-    height = calcGridItemWHPx(h, rowHeight, margin[1]);
-  }
-
-  // If dragging, use the exact left/top from drag callbacks
-  if (dragPosition) {
-    top = Math.round(dragPosition.top);
-    left = Math.round(dragPosition.left);
-  } else if (resizePosition) {
-    // If resizing, use the exact left/top from resize position
-    top = Math.round(resizePosition.top);
-    left = Math.round(resizePosition.left);
-  } else {
-    // Calculate from grid units
-    top = Math.round((rowHeight + margin[1]) * y + containerPadding[1]);
-    left = Math.round((colWidth + margin[0]) * x + containerPadding[0]);
-  }
-
-  // When not dragging or resizing, fix margin inconsistencies caused by rounding.
-  // Due to Math.round(), the gap between adjacent items can differ from the
-  // expected margin (e.g., 0px or 2px instead of 1px). We fix this by comparing
-  // where the next sibling would start vs where this item ends, and adjusting
-  // the width/height to maintain consistent margins.
-  if (!dragPosition && !resizePosition) {
+  // At rest, size the item to where its neighbor starts, so rounding does not
+  // make the gap differ from the margin.
+  if (!exact) {
     if (Number.isFinite(w)) {
-      // Calculate where the next column's item would start
-      const siblingLeft = Math.round(
+      const next = Math.round(
         (colWidth + margin[0]) * (x + w) + containerPadding[0]
       );
-      // Calculate actual margin: sibling start - (our left + our width)
-      const actualMarginRight = siblingLeft - left - width;
-      // Adjust width if margin doesn't match
-      if (actualMarginRight !== margin[0]) {
-        width += actualMarginRight - margin[0];
-      }
+      const gap = next - left - width;
+      if (gap !== margin[0]) width += gap - margin[0];
     }
-
     if (Number.isFinite(h)) {
-      // Calculate where the next row's item would start
-      const siblingTop = Math.round(
+      const next = Math.round(
         (rowHeight + margin[1]) * (y + h) + containerPadding[1]
       );
-      // Calculate actual margin: sibling start - (our top + our height)
-      const actualMarginBottom = siblingTop - top - height;
-      // Adjust height if margin doesn't match
-      if (actualMarginBottom !== margin[1]) {
-        height += actualMarginBottom - margin[1];
-      }
+      const gap = next - top - height;
+      if (gap !== margin[1]) height += gap - margin[1];
     }
   }
 
   return { top, left, width, height };
 }
 
-/**
- * Translate pixel coordinates to grid units.
- *
- * @param positionParams - Grid parameters
- * @param top - Top position in pixels (relative to parent)
- * @param left - Left position in pixels (relative to parent)
- * @param w - Width in grid units (for clamping)
- * @param h - Height in grid units (for clamping)
- * @returns x and y in grid units
- */
-export function calcXY(
-  positionParams: PositionParams,
-  top: number,
-  left: number,
-  w: number,
-  h: number
-): { x: number; y: number } {
-  const { margin, containerPadding, cols, rowHeight, maxRows } = positionParams;
-  const colWidth = calcGridColWidth(positionParams);
-
-  // left = containerPaddingX + x * (colWidth + marginX)
-  // x = (left - containerPaddingX) / (colWidth + marginX)
-  let x = Math.round((left - containerPadding[0]) / (colWidth + margin[0]));
-  let y = Math.round((top - containerPadding[1]) / (rowHeight + margin[1]));
-
-  // Clamp to grid bounds
-  x = clamp(x, 0, cols - w);
-  y = clamp(y, 0, maxRows - h);
-
-  return { x, y };
-}
-
-/**
- * Translate pixel coordinates to grid units without clamping.
- *
- * Use this with the constraint system for custom boundary control.
- *
- * @param positionParams - Grid parameters
- * @param top - Top position in pixels (relative to parent)
- * @param left - Left position in pixels (relative to parent)
- * @returns x and y in grid units (unclamped)
- */
+/** Grid coordinates of a pixel position, unclamped. */
 export function calcXYRaw(
   positionParams: PositionParams,
   top: number,
@@ -215,24 +100,41 @@ export function calcXYRaw(
 ): { x: number; y: number } {
   const { margin, containerPadding, rowHeight } = positionParams;
   const colWidth = calcGridColWidth(positionParams);
-
-  const x = Math.round((left - containerPadding[0]) / (colWidth + margin[0]));
-  const y = Math.round((top - containerPadding[1]) / (rowHeight + margin[1]));
-
-  return { x, y };
+  return {
+    x: Math.round((left - containerPadding[0]) / (colWidth + margin[0])),
+    y: Math.round((top - containerPadding[1]) / (rowHeight + margin[1]))
+  };
 }
 
-/**
- * Calculate grid units from pixel dimensions.
- *
- * @param positionParams - Grid parameters
- * @param width - Width in pixels
- * @param height - Height in pixels
- * @param x - X coordinate in grid units (for clamping)
- * @param y - Y coordinate in grid units (for clamping)
- * @param handle - Resize handle being used
- * @returns w, h in grid units
- */
+/** Grid coordinates of a pixel position, clamped to the grid for a w by h item. */
+export function calcXY(
+  positionParams: PositionParams,
+  top: number,
+  left: number,
+  w: number,
+  h: number
+): { x: number; y: number } {
+  const { x, y } = calcXYRaw(positionParams, top, left);
+  return {
+    x: clamp(x, 0, positionParams.cols - w),
+    y: clamp(y, 0, positionParams.maxRows - h)
+  };
+}
+
+function rawWH(
+  positionParams: PositionParams,
+  width: number,
+  height: number
+): { w: number; h: number } {
+  const { margin, rowHeight } = positionParams;
+  const colWidth = calcGridColWidth(positionParams);
+  return {
+    w: Math.round((width + margin[0]) / (colWidth + margin[0])),
+    h: Math.round((height + margin[1]) / (rowHeight + margin[1]))
+  };
+}
+
+/** Grid size of pixel dimensions, clamped for the handle being dragged. */
 export function calcWH(
   positionParams: PositionParams,
   width: number,
@@ -241,134 +143,50 @@ export function calcWH(
   y: number,
   handle: ResizeHandleAxis
 ): { w: number; h: number } {
-  const { margin, maxRows, cols, rowHeight } = positionParams;
-  const colWidth = calcGridColWidth(positionParams);
-
-  // width = colWidth * w - (margin * (w - 1))
-  // w = (width + margin) / (colWidth + margin)
-  const w = Math.round((width + margin[0]) / (colWidth + margin[0]));
-  const h = Math.round((height + margin[1]) / (rowHeight + margin[1]));
-
-  // Clamp based on resize handle direction
-  let _w = clamp(w, 0, cols - x);
-  let _h = clamp(h, 0, maxRows - y);
-
-  // West handles cap width at cols without accounting for x.
-  if (handle === "sw" || handle === "w" || handle === "nw") {
-    _w = clamp(w, 0, cols);
-  }
-
-  // North handles can resize to full height
-  if (handle === "nw" || handle === "n" || handle === "ne") {
-    _h = clamp(h, 0, maxRows);
-  }
-
-  return { w: _w, h: _h };
+  const { maxRows, cols } = positionParams;
+  const { w, h } = rawWH(positionParams, width, height);
+  // West and north handles move x or y, so those do not limit the size.
+  return {
+    w: clamp(w, 0, handle.includes("w") ? cols : cols - x),
+    h: clamp(h, 0, handle.includes("n") ? maxRows : maxRows - y)
+  };
 }
 
-/**
- * Calculate grid units from pixel dimensions without clamping.
- *
- * Use this with the constraint system for custom size control.
- *
- * @param positionParams - Grid parameters
- * @param width - Width in pixels
- * @param height - Height in pixels
- * @returns w, h in grid units (unclamped, minimum 1)
- */
+/** Grid size of pixel dimensions, unclamped apart from a minimum of 1. */
 export function calcWHRaw(
   positionParams: PositionParams,
   width: number,
   height: number
 ): { w: number; h: number } {
-  const { margin, rowHeight } = positionParams;
-  const colWidth = calcGridColWidth(positionParams);
-
-  // width = colWidth * w - (margin * (w - 1))
-  // w = (width + margin) / (colWidth + margin)
-  const w = Math.max(
-    1,
-    Math.round((width + margin[0]) / (colWidth + margin[0]))
-  );
-  const h = Math.max(
-    1,
-    Math.round((height + margin[1]) / (rowHeight + margin[1]))
-  );
-
-  return { w, h };
+  const { w, h } = rawWH(positionParams, width, height);
+  return { w: Math.max(1, w), h: Math.max(1, h) };
 }
 
-// ============================================================================
-// Grid Background Calculations
-// ============================================================================
-
-/**
- * Grid cell dimension information for rendering backgrounds or overlays.
- */
+/** Measurements for drawing a grid background. */
 export interface GridCellDimensions {
-  /** Width of a single cell in pixels */
   readonly cellWidth: number;
-  /** Height of a single cell in pixels */
   readonly cellHeight: number;
-  /** Horizontal offset from container edge to first cell */
+  /** From the container edge to the first cell */
   readonly offsetX: number;
-  /** Vertical offset from container edge to first cell */
   readonly offsetY: number;
-  /** Horizontal gap between cells */
   readonly gapX: number;
-  /** Vertical gap between cells */
   readonly gapY: number;
-  /** Number of columns */
   readonly cols: number;
-  /** Total container width */
   readonly containerWidth: number;
 }
 
-/**
- * Configuration for grid cell dimension calculation.
- */
 export interface GridCellConfig {
   /** Container width in pixels */
   width: number;
-  /** Number of columns */
   cols: number;
-  /** Row height in pixels */
   rowHeight: number;
-  /** Margin between items [x, y] */
+  /** [x, y] between items */
   margin?: readonly [number, number];
-  /** Container padding [x, y], defaults to margin if not specified */
+  /** Defaults to margin */
   containerPadding?: readonly [number, number] | null;
 }
 
-/**
- * Calculate grid cell dimensions for rendering backgrounds or overlays.
- *
- * This function provides all the measurements needed to render a visual
- * grid background that aligns with the actual grid cells.
- *
- * @param config - Grid configuration
- * @returns Cell dimensions and offsets
- *
- * @example
- * ```tsx
- * import { calcGridCellDimensions } from 'react-grid-layout/core';
- *
- * const dims = calcGridCellDimensions({
- *   width: 1200,
- *   cols: 12,
- *   rowHeight: 30,
- *   margin: [10, 10],
- *   containerPadding: [10, 10]
- * });
- *
- * // dims.cellWidth = 88.33...
- * // dims.cellHeight = 30
- * // dims.offsetX = 10 (containerPadding[0])
- * // dims.offsetY = 10 (containerPadding[1])
- * // dims.gapX = 10 (margin[0])
- * // dims.gapY = 10 (margin[1])
- * ```
- */
+/** Cell dimensions and offsets that align with the grid's items. */
 export function calcGridCellDimensions(
   config: GridCellConfig
 ): GridCellDimensions {
@@ -379,22 +197,15 @@ export function calcGridCellDimensions(
     margin = [10, 10],
     containerPadding
   } = config;
-
-  // Container padding defaults to margin if not specified
   const padding = containerPadding ?? margin;
-
-  // Calculate cell width: total width minus padding and gaps, divided by columns
-  // Formula: width = 2*padding + cols*cellWidth + (cols-1)*gap
-  // Solving for cellWidth: cellWidth = (width - 2*padding - (cols-1)*gap) / cols
   // Not routed through calcGridColWidth: that subtracts margins before padding,
   // and floating-point subtraction is not associative. Unifying the two is a
   // golden diff for the GridBackground rewrite (RFC 0003 RGL-34).
   const cellWidth = (width - padding[0] * 2 - margin[0] * (cols - 1)) / cols;
-  const cellHeight = rowHeight;
 
   return {
     cellWidth,
-    cellHeight,
+    cellHeight: rowHeight,
     offsetX: padding[0],
     offsetY: padding[1],
     gapX: margin[0],
