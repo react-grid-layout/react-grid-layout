@@ -9,9 +9,11 @@
 
 import * as React from "react";
 import { render, act, fireEvent } from "@testing-library/react";
-import ReactGridLayout from "../../src/legacy/ReactGridLayout";
-import ResponsiveReactGridLayout from "../../src/legacy/ResponsiveReactGridLayout";
-import WidthProvider from "../../src/legacy/WidthProvider";
+import {
+  ReactGridLayout,
+  ResponsiveReactGridLayout,
+  WidthProvider
+} from "./helpers/v1Props";
 // Import directly from core modules (#2213)
 import { moveElement as _moveElement } from "../../src/core/layout";
 import { getCompactor } from "../../src/core/compactors";

@@ -3,8 +3,6 @@ import { render } from "@testing-library/react";
 import { withRecorder } from "./recorder";
 import GridLayout from "../../src/react/components/GridLayout";
 import ResponsiveGridLayout from "../../src/react/components/ResponsiveGridLayout";
-import LegacyGridLayout from "../../src/legacy/ReactGridLayout";
-import LegacyResponsive from "../../src/legacy/ResponsiveReactGridLayout";
 import {
   absoluteStrategy,
   transformStrategy,
@@ -74,31 +72,14 @@ export function mountGrid(
           cols: { lg: 6, sm: 3 }
         }
       : { layout: options.layout ?? initialLayout }),
-    ...(variant.api === "legacy"
-      ? {
-          cols: options.responsive ? { lg: 6, sm: 3 } : 6,
-          rowHeight: 100,
-          margin: [0, 0],
-          containerPadding: [0, 0],
-          compactType:
-            variant.compact === undefined ? "vertical" : variant.compact,
-          preventCollision: !!variant.preventCollision,
-          allowOverlap: !!variant.allowOverlap,
-          isBounded: !!variant.bounded,
-          useCSSTransforms: variant.strategy !== "absolute",
-          transformScale: scale
-        }
-      : {
-          gridConfig,
-          compactor,
-          positionStrategy: strategy,
-          dragConfig: { bounded: !!variant.bounded },
-          ...(options.responsive
-            ? // Responsive reads a flat rowHeight and ignores gridConfig's, so
-              // pass it here to match the legacy fixture's geometry.
-              { margin: [0, 0], containerPadding: [0, 0], rowHeight: 100 }
-            : {})
-        }),
+    gridConfig,
+    compactor,
+    positionStrategy: strategy,
+    dragConfig: { bounded: !!variant.bounded },
+    // Responsive reads a flat rowHeight and ignores gridConfig's.
+    ...(options.responsive
+      ? { margin: [0, 0], containerPadding: [0, 0], rowHeight: 100 }
+      : {}),
     ...options.props
   };
   if (props.dropConfig?.onDragOver) {
@@ -113,13 +94,7 @@ export function mountGrid(
       }
     };
   }
-  const Component: any = options.responsive
-    ? variant.api === "legacy"
-      ? LegacyResponsive
-      : ResponsiveGridLayout
-    : variant.api === "legacy"
-      ? LegacyGridLayout
-      : GridLayout;
+  const Component: any = options.responsive ? ResponsiveGridLayout : GridLayout;
   const tree = () =>
     recorder.wrap(
       variant.strict ? (

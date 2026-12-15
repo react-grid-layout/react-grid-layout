@@ -12,7 +12,7 @@
 
 import * as React from "react";
 import { render, act as _act } from "@testing-library/react";
-import ReactGridLayout from "../../src/legacy/ReactGridLayout";
+import { ReactGridLayout } from "./helpers/v1Props";
 // Import directly from core modules (#2213)
 import { moveElement, correctBounds } from "../../src/core/layout";
 import { sortLayoutItemsByRowCol } from "../../src/core/sort";

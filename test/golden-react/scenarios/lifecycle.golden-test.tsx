@@ -11,8 +11,7 @@ import {
   type Variant
 } from "../fixture";
 
-const free: Variant = { name: "v2", api: "v2", compact: null };
-const legacy: Variant = { name: "legacy", api: "legacy", compact: null };
+const free: Variant = { name: "v2", compact: null };
 const pair: Layout = [
   { i: "a", x: 0, y: 0, w: 1, h: 1 },
   { i: "b", x: 3, y: 2, w: 1, h: 1 }
@@ -62,7 +61,7 @@ describe("React lifecycle golden traces", () => {
   }
 
   it("uses a new controlled layout between successive drags", () => {
-    const fixture = mountGrid({ variant: legacy, layout: pair });
+    const fixture = mountGrid({ variant: free, layout: pair });
     drag(fixture, "a", [[110, 0]]);
     fixture.rerenderProps({
       layout: [
@@ -74,7 +73,7 @@ describe("React lifecycle golden traces", () => {
     finish(fixture, "controlled-layout-between-drags");
   });
 
-  for (const variant of [free, legacy]) {
+  for (const variant of [free]) {
     it(`initializes uncontrolled data-grid children and retains movement (${variant.name})`, () => {
       const fixture = mountGrid({
         variant,
@@ -126,24 +125,20 @@ describe("React lifecycle golden traces", () => {
     );
   });
 
-  for (const variant of [free, legacy]) {
+  for (const variant of [free]) {
     it(`bounds an item when nonresponsive cols shrink (${variant.name})`, () => {
       const fixture = mountGrid({
         variant,
         layout: [{ i: "a", x: 5, y: 0, w: 1, h: 1 }]
       });
-      fixture.rerenderProps(
-        variant.api === "legacy"
-          ? { cols: 3 }
-          : { gridConfig: { ...gridConfig, cols: 3 } }
-      );
+      fixture.rerenderProps({ gridConfig: { ...gridConfig, cols: 3 } });
       expect(fixture.item("a").style.transform).toBe("translate(400px,0px)");
       // x=5 is outside the new three-column input bounds.
       finish(fixture, "cols-no-resync");
     });
   }
 
-  for (const variant of [free, legacy]) {
+  for (const variant of [free]) {
     it(`walks Responsive widths within and across breakpoints (${variant.name})`, () => {
       const fixture = mountGrid({ variant, layout: pair, responsive: true });
       fixture.rerenderProps({ width: 550 });
@@ -169,7 +164,7 @@ describe("React lifecycle golden traces", () => {
     finish(fixture, "responsive-breakpoint-mid-drag");
   });
 
-  for (const variant of [free, legacy]) {
+  for (const variant of [free]) {
     it(`reseeds a generated Responsive layout from data-grid (${variant.name})`, () => {
       const seeded: Layout = [{ i: "a", x: 0, y: 0, w: 4, h: 2 }];
       const fixture = mountGrid({
@@ -190,10 +185,10 @@ describe("React lifecycle golden traces", () => {
   }
 
   for (const responsive of [false, true]) {
-    const name = responsive ? "legacy-responsive" : "legacy-rgl";
-    it(`records the legacy drag threshold (${name})`, () => {
+    const name = responsive ? "v2-responsive" : "v2-rgl";
+    it(`records the default drag threshold (${name})`, () => {
       const fixture = mountGrid({
-        variant: { ...legacy, name },
+        variant: { ...free, name },
         layout: pair,
         responsive
       });
@@ -202,24 +197,18 @@ describe("React lifecycle golden traces", () => {
       fixture.pointer.down(fixture.item("a"), origin);
       fixture.pointer.move({ x: origin.x + 1, y: origin.y });
       fixture.pointer.up();
-      finish(
-        fixture,
-        "legacy-responsive-threshold",
-        responsive
-          ? "legacy-responsive-threshold: legacy Responsive keeps the v2 3px threshold while legacy RGL starts immediately"
-          : undefined
-      );
+      finish(fixture, "default-drag-threshold");
     });
   }
 
   for (const responsive of [false, true]) {
-    const name = responsive ? "legacy-responsive" : "legacy-rgl";
-    it(`records legacy bounded resizing through a real south handle (${name})`, () => {
+    const name = responsive ? "v2-responsive" : "v2-rgl";
+    it(`records bounded resizing through a real south handle (${name})`, () => {
       const fixture = mountGrid({
-        variant: { ...legacy, name, bounded: true },
+        variant: { ...free, name, bounded: true },
         layout: [{ i: "a", x: 0, y: 3, w: 1, h: 2 }],
         responsive,
-        props: { resizeHandles: ["s"] }
+        props: { resizeConfig: { handles: ["s"] } }
       });
       const handle = fixture
         .item("a")
@@ -228,13 +217,7 @@ describe("React lifecycle golden traces", () => {
       fixture.pointer.down(handle, { x: rect.left + 5, y: rect.top + 5 });
       fixture.pointer.move({ x: rect.left + 5, y: rect.top + 215 });
       fixture.pointer.up();
-      finish(
-        fixture,
-        "legacy-responsive-bounds",
-        responsive
-          ? "legacy-responsive-bounds: legacy Responsive omits containerBounds and permits growth beyond the visible grid"
-          : "legacy-bounded-resize: legacy RGL measures the handle parent item as the resize container"
-      );
+      finish(fixture, "bounded-south-resize");
     });
   }
 
@@ -307,7 +290,7 @@ describe("React lifecycle golden traces", () => {
 
   it("fires one layout change when Responsive changes compactor type", () => {
     const fixture = mountGrid({
-      variant: { name: "v2", api: "v2", compact: "vertical" },
+      variant: { name: "v2", compact: "vertical" },
       responsive: true,
       layout: [
         { i: "a", x: 4, y: 0, w: 1, h: 1 },

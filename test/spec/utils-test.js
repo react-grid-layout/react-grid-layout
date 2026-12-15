@@ -17,7 +17,7 @@ import {
   calcWH,
   calcXY
 } from "../../src/core/calculate";
-import { deepEqual } from "fast-equals";
+import { deepEqual } from "../../src/react/utils";
 import deepFreeze from "./../util/deepFreeze";
 
 // Helper to compact using compactor interface (#2213)

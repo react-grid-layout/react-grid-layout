@@ -1,12 +1,4 @@
-/**
- * useResponsiveLayout hook
- *
- * Manages responsive breakpoints and layout generation for different screen sizes.
- * Extracts state management from ResponsiveReactGridLayout into a reusable hook.
- */
-
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
-import { deepEqual } from "fast-equals";
 import type {
   Layout,
   Breakpoint,
@@ -23,15 +15,10 @@ import {
   sortBreakpoints
 } from "../../core/responsive.js";
 import { verticalCompactor } from "../../core/compactors.js";
+import { deepEqual } from "../utils.js";
 
-// ============================================================================
-// Types
-// ============================================================================
-
-/** Default breakpoint names */
 export type DefaultBreakpoints = "lg" | "md" | "sm" | "xs" | "xxs";
 
-/** Default breakpoint widths */
 export const DEFAULT_BREAKPOINTS: Breakpoints<DefaultBreakpoints> = {
   lg: 1200,
   md: 996,
@@ -40,7 +27,6 @@ export const DEFAULT_BREAKPOINTS: Breakpoints<DefaultBreakpoints> = {
   xxs: 0
 };
 
-/** Default column counts per breakpoint */
 export const DEFAULT_COLS: Breakpoints<DefaultBreakpoints> = {
   lg: 12,
   md: 10,
@@ -52,23 +38,16 @@ export const DEFAULT_COLS: Breakpoints<DefaultBreakpoints> = {
 export interface UseResponsiveLayoutOptions<
   B extends Breakpoint = DefaultBreakpoints
 > {
-  /** Current container width */
   width: number;
   /** Maximum input rows (also capped at MAX_GRID_ROWS). */
   maxRows?: number;
-  /** Breakpoint definitions (name → min-width) */
   breakpoints?: Breakpoints<B>;
-  /** Column counts per breakpoint */
   cols?: Breakpoints<B>;
-  /** Layouts for each breakpoint */
   layouts?: ResponsiveLayouts<B>;
-  /** Compactor for layout compaction (default: verticalCompactor) */
+  /** Default: verticalCompactor */
   compactor?: Compactor;
-  /** Called when breakpoint changes */
   onBreakpointChange?: (newBreakpoint: B, cols: number) => void;
-  /** Called when layout changes */
   onLayoutChange?: (layout: Layout, layouts: ResponsiveLayouts<B>) => void;
-  /** Called when width changes */
   onWidthChange?: (
     width: number,
     margin: readonly [number, number],
@@ -80,62 +59,16 @@ export interface UseResponsiveLayoutOptions<
 export interface UseResponsiveLayoutResult<
   B extends Breakpoint = DefaultBreakpoints
 > {
-  /** Current layout for the active breakpoint */
   layout: Layout;
-  /** All layouts by breakpoint */
   layouts: ResponsiveLayouts<B>;
-  /** Current active breakpoint */
   breakpoint: B;
-  /** Column count for the current breakpoint */
   cols: number;
-  /** Update layouts for a specific breakpoint */
   setLayoutForBreakpoint: (breakpoint: B, layout: Layout) => void;
-  /** Update all layouts */
   setLayouts: (layouts: ResponsiveLayouts<B>) => void;
-  /** Sorted array of breakpoint names (smallest to largest) */
   sortedBreakpoints: B[];
 }
 
-// ============================================================================
-// Hook Implementation
-// ============================================================================
-
-/**
- * Hook for managing responsive grid layouts.
- *
- * Automatically selects the appropriate layout based on container width
- * and generates layouts for new breakpoints from existing ones.
- *
- * @example
- * ```tsx
- * function MyResponsiveGrid() {
- *   const { width, containerRef } = useContainerWidth();
- *   const { layout, breakpoint, cols } = useResponsiveLayout({
- *     width,
- *     layouts: {
- *       lg: [...],
- *       md: [...],
- *       sm: [...]
- *     }
- *   });
- *
- *   return (
- *     <div ref={containerRef}>
- *       <GridLayout
- *         width={width}
- *         cols={cols}
- *         layout={layout}
- *       />
- *     </div>
- *   );
- * }
- * ```
- */
-/**
- * Stored layouts, split by trust. `inputs` are the consumer's layouts as
- * written (copied at the call); `generated` are this hook's compaction output.
- * A breakpoint is in at most one of the two.
- */
+/** `inputs`: the consumer's layouts (copied); `generated`: our compaction output. */
 interface StoredLayouts<B extends Breakpoint> {
   inputs: ResponsiveLayouts<B>;
   generated: ResponsiveLayouts<B>;
@@ -145,20 +78,17 @@ interface StoredLayouts<B extends Breakpoint> {
 function copyInputs<B extends Breakpoint>(
   input: ResponsiveLayouts<B>
 ): ResponsiveLayouts<B> {
-  const inputs = {} as ResponsiveLayouts<B>;
+  const inputs = {} as Record<B, Layout>;
   for (const bp of Object.keys(input) as B[]) {
     const layout = input[bp];
-    if (layout)
-      (inputs as Record<B, Layout>)[bp] = layout.map(item => ({ ...item }));
+    if (layout) inputs[bp] = layout.map(item => ({ ...item }));
   }
   return inputs;
 }
 
 /**
- * The layouts a render exposes. Inputs are validated with this render's
- * config, every render, so no setter, effect or retained callback can store
- * bounds from another commit. Rows are always bounded; columns only where the
- * breakpoint has cols (see validateLayoutInput). Generated layouts are trusted.
+ * The layouts a render exposes: inputs are validated with this render's config
+ * every render, so no stored value carries bounds from another commit.
  */
 function resolveLayouts<B extends Breakpoint>(
   stored: StoredLayouts<B>,
@@ -166,65 +96,52 @@ function resolveLayouts<B extends Breakpoint>(
   maxRows: number | undefined,
   warnScope: object
 ): ResponsiveLayouts<B> {
-  const layouts = { ...stored.generated };
+  const layouts = { ...stored.generated } as Record<B, Layout>;
   for (const bp of Object.keys(stored.inputs) as B[]) {
     const layout = stored.inputs[bp];
     if (!layout) continue;
     const cols = colsConfig[bp];
     const validated = boundLayoutInput(layout, { cols, maxRows }, warnScope);
     // A saved key without cols keeps the consumer's item shape.
-    (layouts as Record<B, Layout>)[bp] =
-      cols === undefined ? validated : cloneLayout(validated);
+    layouts[bp] = cols === undefined ? validated : cloneLayout(validated);
   }
   return layouts;
 }
 
-export function useResponsiveLayout<B extends Breakpoint = DefaultBreakpoints>(
-  options: UseResponsiveLayoutOptions<B>
-): UseResponsiveLayoutResult<B> {
-  const {
-    width,
-    maxRows = Infinity,
-    breakpoints = DEFAULT_BREAKPOINTS as unknown as Breakpoints<B>,
-    cols: colsConfig = DEFAULT_COLS as unknown as Breakpoints<B>,
-    layouts: unvalidatedLayouts = {} as ResponsiveLayouts<B>,
-    compactor = verticalCompactor,
-    onBreakpointChange,
-    onLayoutChange,
-    onWidthChange
-  } = options;
-
-  // Sorted breakpoints for consistent ordering
+/**
+ * Selects the layout for the container width and generates layouts for new
+ * breakpoints from existing ones.
+ */
+export function useResponsiveLayout<B extends Breakpoint = DefaultBreakpoints>({
+  width,
+  maxRows = Infinity,
+  breakpoints = DEFAULT_BREAKPOINTS as unknown as Breakpoints<B>,
+  cols: colsConfig = DEFAULT_COLS as unknown as Breakpoints<B>,
+  layouts: unvalidatedLayouts = {} as ResponsiveLayouts<B>,
+  compactor = verticalCompactor,
+  onBreakpointChange,
+  onLayoutChange,
+  onWidthChange
+}: UseResponsiveLayoutOptions<B>): UseResponsiveLayoutResult<B> {
   const sortedBreakpoints = useMemo(
     () => sortBreakpoints(breakpoints),
     [breakpoints]
   );
 
-  // Calculate initial breakpoint and cols
-  const initialBreakpoint = useMemo(
-    () => getBreakpointFromWidth(breakpoints, width),
-    // Only calculate on mount, not on width changes
-    // oxlint-disable-next-line react/exhaustive-deps
-    []
+  // Initial breakpoint and cols are computed once, on mount.
+  const [initialBreakpoint] = useState(() =>
+    getBreakpointFromWidth(breakpoints, width)
   );
-
-  const initialCols = useMemo(
-    () => getColsFromBreakpoint(initialBreakpoint, colsConfig),
-    // The original breakpoint may become stale after configuration changes.
-    // oxlint-disable-next-line react/exhaustive-deps
-    []
-  );
-
-  // State
   const [breakpoint, setBreakpoint] = useState<B>(initialBreakpoint);
-  const [cols, setCols] = useState<number>(initialCols);
+  const [cols, setCols] = useState<number>(() =>
+    getColsFromBreakpoint(initialBreakpoint, colsConfig)
+  );
   const [stored, setStored] = useState<StoredLayouts<B>>(() => ({
     inputs: copyInputs(unvalidatedLayouts),
     generated: {} as ResponsiveLayouts<B>
   }));
 
-  // Keying cols on its content keeps `layouts` stable when cols is an inline
-  // object with equal values.
+  // Key cols on its content so `layouts` stays stable for an inline object.
   const colsKey = JSON.stringify(colsConfig);
   // RGL_W002/W007 warn once per hook instance, not per render.
   const warnScope = useRef({}).current;
@@ -235,31 +152,27 @@ export function useResponsiveLayout<B extends Breakpoint = DefaultBreakpoints>(
     [stored, stableCols, maxRows, warnScope]
   );
 
-  // Track previous values for change detection
   const prevWidthRef = useRef(width);
   const prevBreakpointRef = useRef(breakpoint);
-  // Separate refs for props vs state to prevent infinite loops (#2202)
-  // When using inline objects for layouts prop, we need to compare props to props
-  // and state to state, not mix them up.
+  // Props are compared to props and state to state, or inline layouts loop (#2202).
   const prevPropsLayoutsRef = useRef(unvalidatedLayouts);
   const prevLayoutsRef = useRef(layouts);
 
-  // Current layout for the active breakpoint - use compactor (#2213)
-  const layout = useMemo(() => {
-    return findOrGenerateResponsiveLayout(
-      layouts,
-      breakpoints,
-      breakpoint,
-      prevBreakpointRef.current,
-      cols,
-      compactor,
-      colsConfig
-    );
-  }, [layouts, breakpoints, breakpoint, cols, compactor, colsConfig]);
+  const layout = useMemo(
+    () =>
+      findOrGenerateResponsiveLayout(
+        layouts,
+        breakpoints,
+        breakpoint,
+        prevBreakpointRef.current,
+        cols,
+        compactor,
+        colsConfig
+      ),
+    [layouts, breakpoints, breakpoint, cols, compactor, colsConfig]
+  );
 
-  // Set layout for a specific breakpoint
-  // Setters store input only; validation happens when a render reads it, so
-  // they need no config and stay stable.
+  // Setters store input only; a render validates it, so they stay stable.
   const setLayoutForBreakpoint = useCallback((bp: B, newLayout: Layout) => {
     const input = newLayout.map(item => ({ ...item }));
     setStored(prev => {
@@ -269,29 +182,25 @@ export function useResponsiveLayout<B extends Breakpoint = DefaultBreakpoints>(
     });
   }, []);
 
-  // Set all layouts
   const setLayouts = useCallback((newLayouts: ResponsiveLayouts<B>) => {
-    const inputs = copyInputs(newLayouts);
-    setStored({ inputs, generated: {} as ResponsiveLayouts<B> });
+    setStored({
+      inputs: copyInputs(newLayouts),
+      generated: {} as ResponsiveLayouts<B>
+    });
   }, []);
 
-  // Handle width changes
   useEffect(() => {
     if (prevWidthRef.current === width) return;
     prevWidthRef.current = width;
 
-    // Determine new breakpoint
     const newBreakpoint = getBreakpointFromWidth(breakpoints, width);
     const newCols = getColsFromBreakpoint(newBreakpoint, colsConfig);
-
-    // Notify width change
     onWidthChange?.(width, [10, 10], newCols, null);
+    if (newBreakpoint === breakpoint) return;
 
-    // Check if breakpoint changed
-    if (newBreakpoint !== breakpoint) {
-      // Generate layout for new breakpoint
-      // Use compactor (#2213)
-      const newLayout = findOrGenerateResponsiveLayout(
+    // Store only a layout that was generated; an existing one is unchanged.
+    if (!layouts[newBreakpoint]) {
+      const generated = findOrGenerateResponsiveLayout(
         layouts,
         breakpoints,
         newBreakpoint,
@@ -300,21 +209,15 @@ export function useResponsiveLayout<B extends Breakpoint = DefaultBreakpoints>(
         compactor,
         colsConfig
       );
-
-      // Store only a layout that was generated; an existing one is unchanged.
-      if (!layouts[newBreakpoint])
-        setStored(prev => ({
-          inputs: prev.inputs,
-          generated: { ...prev.generated, [newBreakpoint]: newLayout }
-        }));
-      setBreakpoint(newBreakpoint);
-      setCols(newCols);
-
-      // Notify breakpoint change
-      onBreakpointChange?.(newBreakpoint, newCols);
-
-      prevBreakpointRef.current = newBreakpoint;
+      setStored(prev => ({
+        inputs: prev.inputs,
+        generated: { ...prev.generated, [newBreakpoint]: generated }
+      }));
     }
+    setBreakpoint(newBreakpoint);
+    setCols(newCols);
+    onBreakpointChange?.(newBreakpoint, newCols);
+    prevBreakpointRef.current = newBreakpoint;
   }, [
     width,
     breakpoints,
@@ -327,21 +230,17 @@ export function useResponsiveLayout<B extends Breakpoint = DefaultBreakpoints>(
     onWidthChange
   ]);
 
-  // Sync with prop layouts when they change. Compare the raw prop: its
-  // validated form also changes with cols, which is not a prop change.
+  // Compare the raw prop: its validated form also changes with cols.
   useEffect(() => {
-    if (!deepEqual(unvalidatedLayouts, prevPropsLayoutsRef.current)) {
-      setLayouts(unvalidatedLayouts);
-      prevPropsLayoutsRef.current = unvalidatedLayouts;
-    }
+    if (deepEqual(unvalidatedLayouts, prevPropsLayoutsRef.current)) return;
+    setLayouts(unvalidatedLayouts);
+    prevPropsLayoutsRef.current = unvalidatedLayouts;
   }, [unvalidatedLayouts, setLayouts]);
 
-  // Notify layout changes
   useEffect(() => {
-    if (!deepEqual(layouts, prevLayoutsRef.current)) {
-      prevLayoutsRef.current = layouts;
-      onLayoutChange?.(layout, layouts);
-    }
+    if (deepEqual(layouts, prevLayoutsRef.current)) return;
+    prevLayoutsRef.current = layouts;
+    onLayoutChange?.(layout, layouts);
   }, [layout, layouts, onLayoutChange]);
 
   return {

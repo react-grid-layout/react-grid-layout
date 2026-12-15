@@ -46,7 +46,7 @@ golden-react/
 ├── recorder.ts        ordered callbacks, DOM frames, Profiler instrumentation
 ├── formatTrace.ts     one normalized step per line; shared core value encoding
 ├── expectGolden.ts    explicit update; nested Jest diffs on ordinary runs
-├── fixture.tsx        stable v2/legacy and Responsive fixtures
+├── fixture.tsx        stable v2 and Responsive fixtures
 ├── hookHarness.tsx    public useGridLayout + real GridItem consumer assembly
 ├── scenarios/         interaction, lifecycle, differential, tooling cases
 └── __golden__/        one complete step per line in valid JSON
@@ -89,7 +89,7 @@ a full Cartesian product.
 | External drop     | hover/commit, leave, reject, size/offset overrides, touch leave/cancel/commit                      |
 | Lifecycle         | controlled updates during/between drags, uncontrolled data-grid, child changes/removal during drag |
 | Responsive        | within/across breakpoints, mid-drag width changes, generated data-grid layouts, compactor swaps    |
-| API               | v2, equivalent legacy flat props, legacy Responsive, StrictMode on/off                             |
+| API               | v2, Responsive, StrictMode on/off                                                                  |
 | Hook differential | identical pointer scripts, five compaction/collision modes, controlled props, cols changes         |
 
 The hook traces record its public state and `onLayoutChange`. Its consumer
@@ -112,9 +112,6 @@ Changing a known-bug golden requires the same explanation as any other diff.
 | `touch-mouse-coordinates`      | touch skips threshold; scaled touch produces NaN              |
 | `hook-inline-layout-loop`      | inline layout never converges; a finite render cap catches it |
 | `dropping-no-stop`             | dropping item emits drag start/move without stop              |
-| `legacy-responsive-threshold`  | legacy Responsive retains the v2 threshold                    |
-| `legacy-responsive-bounds`     | legacy Responsive omits container resize constraints          |
-| `legacy-bounded-resize`        | resize measures the handle's parent item height               |
 | `data-grid-key-only-sync`      | edits to existing data-grid children are ignored              |
 | `threshold-deltas`             | pending drag changes class and loses small deltas             |
 | `touch-drop-ignores-overrides` | touch drop bypasses desktop size/offset callbacks             |

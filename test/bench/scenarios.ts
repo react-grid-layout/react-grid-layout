@@ -19,7 +19,6 @@ import {
 } from "../../src/core/layout";
 import { GridLayout } from "../../src/react/components/GridLayout";
 import { ResponsiveGridLayout } from "../../src/react/components/ResponsiveGridLayout";
-import LegacyGridLayout from "../../src/legacy/ReactGridLayout";
 import { generate } from "../golden/generators";
 import { mulberry32 } from "../golden/rng";
 import { dropExternal } from "../golden-react/drop";
@@ -118,11 +117,7 @@ function reactScenario(
   const onBreakpointChange = jest.fn();
   const onLayoutChange = jest.fn();
   const Component =
-    interaction === "parent-rerender"
-      ? LegacyGridLayout
-      : interaction === "breakpoint"
-        ? ResponsiveGridLayout
-        : GridLayout;
+    interaction === "breakpoint" ? ResponsiveGridLayout : GridLayout;
   const element = React.createElement(
     Component,
     {

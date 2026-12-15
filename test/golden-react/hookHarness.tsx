@@ -161,7 +161,7 @@ export function HookGrid({
     maxRows: hookGridConfig.maxRows,
     rowHeight: hookGridConfig.rowHeight,
     isBounded: false,
-    useCSSTransforms: true,
+    cssTransforms: true,
     layout: grid.layout
   };
   const active = grid.dragState.activeDrag;

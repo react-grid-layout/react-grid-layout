@@ -33,9 +33,7 @@ function finish(name: string, fixture: GridFixture, knownBug?: string) {
 
 describe("native drag lifecycle", () => {
   it.each(
-    variants.filter(
-      v => !["prevent", "overlap", "bounded", "legacy-scaled"].includes(v.name)
-    )
+    variants.filter(v => !["prevent", "overlap", "bounded"].includes(v.name))
   )("pins all four directions: $name", variant => {
     const f = mountGrid({ variant });
     for (const moves of directionMoves) drag(f, "a", logicalPixels(moves));
@@ -50,8 +48,7 @@ describe("native drag lifecycle", () => {
         "wrap",
         "prevent",
         "overlap",
-        "strict",
-        "legacy"
+        "strict"
       ].includes(v.name)
     )
   )("pins a pushed chain: $name", variant => {
@@ -77,9 +74,7 @@ describe("native drag lifecycle", () => {
   });
 
   it.each(
-    variants.filter(v =>
-      ["vertical", "none", "legacy", "strict"].includes(v.name)
-    )
+    variants.filter(v => ["vertical", "none", "strict"].includes(v.name))
   )("pins net-zero notifications: $name", variant => {
     const f = mountGrid({ variant });
     drag(f, "a", logicalPixels(netZeroMoves));
@@ -141,25 +136,12 @@ describe("fixed live pixel preview (#2304)", () => {
   const liveVariants = [
     { name: "transform", compact: null as null },
     { name: "absolute", compact: null as null, strategy: "absolute" as const },
-    { name: "scaled", compact: null as null, strategy: "scaled" as const },
-    { name: "legacy", compact: null as null, api: "legacy" as const },
-    {
-      name: "legacy-absolute",
-      compact: null as null,
-      api: "legacy" as const,
-      strategy: "absolute" as const
-    },
-    {
-      name: "legacy-scaled",
-      compact: null as null,
-      api: "legacy" as const,
-      strategy: "scaled" as const
-    }
+    { name: "scaled", compact: null as null, strategy: "scaled" as const }
   ];
   it.each(liveVariants)("follows sub-cell drag and resize: $name", variant => {
     const f = mountGrid({
       variant,
-      props: variant.api === "legacy" ? {} : { dragConfig: { threshold: 0 } },
+      props: { dragConfig: { threshold: 0 } },
       layout: liveLayout
     });
     f.pointer.down(f.item("a"), { x: 0, y: 0 });
@@ -224,7 +206,7 @@ describe("real resize handles", () => {
     });
   }
 
-  it.each(["none", "prevent", "overlap", "bounded", "legacy"])(
+  it.each(["none", "prevent", "overlap", "bounded"])(
     "pins min/max and bounded size: %s",
     name => {
       const variant = variants.find(v => v.name === name)!;
@@ -255,9 +237,9 @@ describe("real resize handles", () => {
     }
   );
 
-  it("pins legacy bounded resize measuring the handle's parent item", () => {
+  it("pins bounded resize measuring the handle's parent item", () => {
     const f = mountGrid({
-      variant: { name: "legacy", api: "legacy", compact: null, bounded: true },
+      variant: { name: "bounded", compact: null, bounded: true },
       layout: [{ i: "a", x: 0, y: 3, w: 2, h: 2 }]
     });
     const handle = resizeHandle(f.container, "a", "se");
@@ -265,11 +247,7 @@ describe("real resize handles", () => {
     f.pointer.down(handle, { x: rect.left, y: rect.top });
     f.pointer.move({ x: rect.left + 110, y: rect.top + 110 });
     f.pointer.up();
-    finish(
-      "legacy-bounded-resize-item-measurement",
-      f,
-      "legacy-bounded-resize: resize constraints measure the item height via the handle offsetParent"
-    );
+    finish("bounded-resize-item-measurement", f);
   });
 });
 
@@ -304,16 +282,13 @@ describe("external drop pipeline", () => {
     }
   );
 
-  it.each(["vertical", "scaled", "absolute", "legacy", "strict"])(
+  it.each(["vertical", "scaled", "absolute", "strict"])(
     "pins desktop hover and commit: %s",
     name => {
       const variant = variants.find(v => v.name === name)!;
       const f = mountGrid({
         variant,
-        props:
-          variant.api === "legacy"
-            ? { isDroppable: true }
-            : { dropConfig: { enabled: true } },
+        props: { dropConfig: { enabled: true } },
         handlers: {
           onDropDragOver: () => desktopDropOverride
         }

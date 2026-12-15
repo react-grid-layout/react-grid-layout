@@ -1,9 +1,3 @@
-/**
- * GridLayout component
- *
- * A reactive, fluid grid layout with draggable, resizable components.
- */
-
 import React, {
   useState,
   useCallback,
@@ -13,11 +7,8 @@ import React, {
   useMemo,
   type ReactElement,
   type CSSProperties,
-  type DragEvent as ReactDragEvent,
-  type MutableRefObject
+  type DragEvent as ReactDragEvent
 } from "react";
-import { deepEqual } from "fast-equals";
-import clsx from "clsx";
 
 import type {
   Layout,
@@ -41,157 +32,58 @@ import {
   defaultResizeConfig,
   defaultDropConfig
 } from "../../core/types.js";
-import {
-  bottom,
-  cloneLayoutItem,
-  getLayoutItem,
-  withLayoutItem,
-  correctBounds
-} from "../../core/layout.js";
+import { bottom, cloneLayoutItem, withLayoutItem } from "../../core/layout.js";
 import { moveWithoutMutation } from "../../core/interaction/resolveDrag.js";
 import { boundLayoutInput } from "../../core/validation.js";
 import { getAllCollisions } from "../../core/collision.js";
 import { compactorFor } from "../../core/compactors.js";
 import { defaultPositionStrategy } from "../../core/position.js";
 import { defaultConstraints } from "../../core/constraints.js";
+import { devWarn, isDevelopment } from "../../core/dev.js";
 
 import { GridItem, type ResizeHandle } from "./GridItem.js";
 import { computeDropPosition } from "./dropMath.js";
 import {
-  LegacyEntryContext,
-  useDropIdCheck,
-  useModernEntryDeprecations,
+  cx,
+  deepEqual,
+  eachChild,
+  indexById,
+  dataGridOf,
+  synchronizeLayoutWithChildren,
+  useEvent,
   useWarningScope
-} from "./deprecations.js";
-
-// ============================================================================
-// Types
-// ============================================================================
+} from "../utils.js";
 
 export interface GridLayoutProps {
-  // ===========================================================================
-  // Required Props
-  // ===========================================================================
-
-  /** Child elements to render in the grid */
   children: React.ReactNode;
-
   /** Width of the container in pixels */
   width: number;
-
-  // ===========================================================================
-  // Composable Configuration Interfaces (v2 API)
-  // ===========================================================================
-
-  /**
-   * Grid measurement configuration.
-   * @see GridConfig
-   */
   gridConfig?: Partial<GridConfig>;
-
-  /**
-   * Drag behavior configuration.
-   * @see DragConfig
-   */
   dragConfig?: Partial<DragConfig>;
-
-  /**
-   * Resize behavior configuration.
-   * @see ResizeConfig
-   */
   resizeConfig?: Partial<ResizeConfig>;
-
-  /**
-   * External drop configuration.
-   * @see DropConfig
-   */
   dropConfig?: Partial<DropConfig>;
-
-  /**
-   * CSS positioning strategy.
-   * Use transformStrategy (default), absoluteStrategy, or createScaledStrategy(scale).
-   * @see PositionStrategy
-   */
+  /** transformStrategy (default), absoluteStrategy or createScaledStrategy */
   positionStrategy?: PositionStrategy;
-
-  /**
-   * Layout compaction strategy.
-   * Use verticalCompactor (default), horizontalCompactor, or noCompactor.
-   * @see Compactor
-   */
+  /** verticalCompactor (default), horizontalCompactor or noCompactor */
   compactor?: Compactor;
-
-  /**
-   * Layout constraints for position and size limiting.
-   * Applied during drag/resize operations.
-   * Default: [gridBounds, minMaxSize]
-   * @see LayoutConstraint
-   */
+  /** Applied during drag and resize. Default: [gridBounds, minMaxSize] */
   constraints?: LayoutConstraint[];
-
-  // ===========================================================================
-  // Layout Data
-  // ===========================================================================
-
-  /** Layout definition */
   layout?: Layout;
-
-  /**
-   * Item to use when dropping from outside.
-   * @deprecated Use `dropConfig.defaultItem`, which accepts `i` (RGL_W017).
-   * Removed in 3.0, where `dropConfig.defaultItem` is renamed `dropConfig.item`.
-   */
+  /** Prefer `dropConfig.defaultItem`. */
   droppingItem?: LayoutItem;
-
-  // ===========================================================================
-  // Container Props
-  // ===========================================================================
-
-  /** Whether to auto-size the container height */
   autoSize?: boolean;
-
-  /** Additional class name */
   className?: string;
-
-  /** Additional styles */
   style?: CSSProperties;
-
-  /** Ref to the container element */
   innerRef?: React.Ref<HTMLDivElement>;
-
-  // ===========================================================================
-  // Callbacks
-  // ===========================================================================
-
-  /** Called when layout changes */
   onLayoutChange?: (layout: Layout) => void;
-
-  /** Called when drag starts */
   onDragStart?: EventCallback;
-
-  /** Called during drag */
   onDrag?: EventCallback;
-
-  /** Called when drag stops */
   onDragStop?: EventCallback;
-
-  /** Called when resize starts */
   onResizeStart?: EventCallback;
-
-  /** Called during resize */
   onResize?: EventCallback;
-
-  /** Called when resize stops */
   onResizeStop?: EventCallback;
-
-  /** Called when an item is dropped from outside */
   onDrop?: (layout: Layout, item: LayoutItem | undefined, e: Event) => void;
-
-  /**
-   * Called when dragging over the grid.
-   * @deprecated Use `dropConfig.onDragOver`, which receives the native
-   * DragEvent (RGL_W014). Removed in 3.0.
-   */
+  /** Prefer `dropConfig.onDragOver`, which receives the native DragEvent. */
   onDropDragOver?: (
     e: ReactDragEvent
   ) =>
@@ -200,191 +92,111 @@ export interface GridLayoutProps {
     | void;
 }
 
-// ============================================================================
-// Utility Functions
-// ============================================================================
+/** Internal: a wrapper passes its warning scope so the grid warns once. */
+type CoreProps = GridLayoutProps & { warnScope?: object };
 
 const noop = () => {};
+const layoutClassName = "react-grid-layout";
+const isNorth = (handle: string) => handle.includes("n");
+const isWest = (handle: string) => handle.includes("w");
+const isFirefox =
+  typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
 
-/**
- * moveWithoutMutation leaves its input alone and keeps item order, so the moved item
- * sits at the index `item` had in `before`. Matching by position, not id,
- * keeps duplicate ids from selecting another item.
- */
-function movedItem(
-  before: Layout,
-  after: Layout,
-  item: LayoutItem
-): LayoutItem {
-  return after[before.indexOf(item)] ?? item;
+/** The moved item sits at its old index (by position, so duplicate ids work). */
+const movedItem = (before: Layout, after: Layout, item: LayoutItem) =>
+  after[before.indexOf(item)] ?? item;
+
+/** A config prop merged over its defaults, stable while the prop is. */
+function useConfig<T extends object>(defaults: T, partial?: Partial<T>): T {
+  return useMemo(() => ({ ...defaults, ...partial }), [defaults, partial]);
 }
 
 /**
- * Whether two compactors behave the same, so swapping one for the other needs
- * no re-sync (RX-8b). A new object with the same four fields, such as an inline
- * `{ ...verticalCompactor, preventCollision: true }` or the legacy wrapper's
- * per-render compactor, is the same compactor. That only holds when `compact`
- * is an own property: a class compactor's `compact` lives on the prototype and
- * may read instance state, so two instances are compared by identity.
+ * Whether swapping one compactor for the other needs no re-sync (RX-8b). A
+ * class compactor's `compact` may read instance state: compare those by identity.
  */
 function sameCompactor(a: Compactor, b: Compactor): boolean {
-  if (a === b) return true;
+  const own = (c: Compactor) =>
+    Object.prototype.hasOwnProperty.call(c, "compact");
   return (
-    a.type === b.type &&
-    a.allowOverlap === b.allowOverlap &&
-    a.preventCollision === b.preventCollision &&
-    a.compact === b.compact &&
-    Object.prototype.hasOwnProperty.call(a, "compact") &&
-    Object.prototype.hasOwnProperty.call(b, "compact")
+    a === b ||
+    (a.type === b.type &&
+      a.allowOverlap === b.allowOverlap &&
+      a.preventCollision === b.preventCollision &&
+      a.compact === b.compact &&
+      own(a) &&
+      own(b))
   );
 }
 
-/**
- * Layout equality for change notifications. `moved` is interaction bookkeeping
- * that no compactor resets in free-form mode, so a drag that ends where it
- * started would otherwise count as a change.
- */
+/** Layout equality, ignoring `moved` so a drag that ends where it began is no change. */
 function sameLayout(a: Layout, b: Layout): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  return a.every((item, n) =>
-    deepEqual({ ...item, moved: false }, { ...b[n], moved: false })
+  return (
+    a === b ||
+    (a.length === b.length &&
+      a.every((item, n) =>
+        deepEqual({ ...item, moved: false }, { ...b[n], moved: false })
+      ))
   );
 }
 
-const layoutClassName = "react-grid-layout";
-
-// Check for Firefox
-let isFirefox = false;
-try {
-  isFirefox = /firefox/i.test(navigator.userAgent);
-} catch {
-  /* Ignore */
-}
-
-/**
- * Compare children arrays for equality
- */
 function childrenEqual(a: React.ReactNode, b: React.ReactNode): boolean {
-  const aArr = React.Children.toArray(a);
-  const bArr = React.Children.toArray(b);
-
-  if (aArr.length !== bArr.length) return false;
-
-  for (let i = 0; i < aArr.length; i++) {
-    const aChild = aArr[i] as ReactElement;
-    const bChild = bArr[i] as ReactElement;
-    if (aChild?.key !== bChild?.key) return false;
-  }
-
-  return true;
+  const aArr = React.Children.toArray(a) as ReactElement[];
+  const bArr = React.Children.toArray(b) as ReactElement[];
+  return (
+    aArr.length === bArr.length && aArr.every((c, n) => c?.key === bArr[n]?.key)
+  );
 }
 
-/**
- * Synchronize layout with children
- */
-function synchronizeLayoutWithChildren(
-  initialLayout: Layout,
+/** The caller's layout behind each validated copy: new bounds are no new prop. */
+const authoredLayouts = new WeakMap<Layout, Layout>();
+const authoredLayout = (layout: Layout): Layout =>
+  authoredLayouts.get(layout) ?? layout;
+
+/** Keeps the user's edits, restores authored min/max, then bounds to new cols. */
+function reboundLayout(
+  state: Layout,
+  props: Layout,
   children: React.ReactNode,
   cols: number,
-  compactor: Compactor,
-  maxRows: number,
-  warnScope: object | null
+  maxRows: number
 ): Layout {
-  const layout: LayoutItem[] = [];
-  const childKeys = new Set<string>();
-
-  React.Children.forEach(children, child => {
-    if (!React.isValidElement(child) || child.key === null) return;
-    const key = String(child.key);
-    childKeys.add(key);
-
-    // Find existing layout item
-    const existingItem = initialLayout.find(l => l.i === key);
-
-    if (existingItem) {
-      layout.push(cloneLayoutItem(existingItem));
-    } else {
-      // Create new layout item from child data-grid prop
-      const childProps = child.props as { "data-grid"?: Partial<LayoutItem> };
-      const dataGrid = childProps["data-grid"];
-
-      if (dataGrid) {
-        const authored = boundLayoutInput(
-          [{ x: 0, y: 0, w: 1, h: 1, ...dataGrid, i: key }],
-          { cols, maxRows },
-          warnScope
-        )[0]!;
-        layout.push({
-          i: key,
-          x: authored.x ?? 0,
-          y: authored.y ?? 0,
-          w: authored.w ?? 1,
-          h: authored.h ?? 1,
-          minW: authored.minW,
-          maxW: authored.maxW,
-          minH: authored.minH,
-          maxH: authored.maxH,
-          static: authored.static,
-          isDraggable: authored.isDraggable,
-          isResizable: authored.isResizable,
-          resizeHandles: authored.resizeHandles,
-          isBounded: authored.isBounded
-        });
-      } else {
-        // Create default layout item
-        layout.push({
-          i: key,
-          x: 0,
-          y: bottom(layout),
-          w: 1,
-          h: 1
-        });
-      }
-    }
+  const fromProps = indexById(props);
+  const fromChildren = new Map<string, Partial<LayoutItem>>();
+  eachChild(children, (key, child) => {
+    const authored = dataGridOf(child);
+    if (authored) fromChildren.set(key, authored);
   });
-
-  // Correct bounds and compact using the compactor's compact method (#2213)
-  const corrected = correctBounds(layout, { cols });
-  return compactor.compact(corrected, cols);
+  const merged = state.map(item => {
+    const authored = fromProps.get(item.i) ?? fromChildren.get(item.i);
+    if (!authored) return item;
+    const { minW, maxW, minH, maxH } = authored;
+    return { ...item, minW, maxW, minH, maxH };
+  });
+  const noWarnings = false;
+  return boundLayoutInput(merged, { cols, maxRows }, noWarnings);
 }
 
-// ============================================================================
-// Component
-// ============================================================================
+interface Settled {
+  key: string;
+  layout: Layout;
+  newLayout: Layout;
+  moved: LayoutItem;
+  placeholder: LayoutItem;
+}
 
-/** Internal: a wrapper passes its warning scope so the grid warns once. */
-type ResolvedGridLayoutProps = GridLayoutProps & { warnScope?: object };
-
-/**
- * GridLayout - A reactive, fluid grid layout with draggable, resizable components.
- */
-function GridLayout(props: ResolvedGridLayoutProps): ReactElement {
+function GridLayoutCore(props: CoreProps): ReactElement {
   const {
-    // Required
     children,
     width,
-
-    // Composable config interfaces
-    gridConfig: gridConfigProp,
-    dragConfig: dragConfigProp,
-    resizeConfig: resizeConfigProp,
-    dropConfig: dropConfigProp,
     positionStrategy = defaultPositionStrategy,
     compactor: compactorProp,
     constraints = defaultConstraints,
-
-    // Layout data
     layout: propsLayout = [],
-    droppingItem: droppingItemProp,
-
-    // Container props
     autoSize = true,
     className = "",
     style = {},
     innerRef,
-
-    // Callbacks
     onLayoutChange = noop,
     onDragStart: onDragStartProp = noop,
     onDrag: onDragProp = noop,
@@ -393,96 +205,76 @@ function GridLayout(props: ResolvedGridLayoutProps): ReactElement {
     onResize: onResizeProp = noop,
     onResizeStop: onResizeStopProp = noop,
     onDrop: onDropProp = noop,
-    onDropDragOver: onDropDragOverProp = noop,
-    warnScope: warnScopeProp
+    onDropDragOver: onDropDragOverProp = noop
   } = props;
 
-  const legacyEntry = useModernEntryDeprecations(props);
-  // RGL_W002/W007 warn once per grid, not per render or dragover. A wrapper
-  // that bounds the layout prop shares its scope with the drop path here.
+  // RGL_W002/W007 warn once per grid; a wrapper shares its scope.
   const ownWarnScope = useWarningScope();
-  const warnScope = warnScopeProp ?? ownWarnScope;
+  const warnScope = props.warnScope ?? ownWarnScope;
 
-  // Resolve config interfaces with defaults
-  const gridConfig: GridConfig = useMemo(
-    () => ({ ...defaultGridConfig, ...gridConfigProp }),
-    [gridConfigProp]
+  const { cols, rowHeight, maxRows, margin, containerPadding } = useConfig(
+    defaultGridConfig,
+    props.gridConfig
   );
-  const dragConfig: DragConfig = useMemo(
-    () => ({ ...defaultDragConfig, ...dragConfigProp }),
-    [dragConfigProp]
+  const drag = useConfig<DragConfig>(defaultDragConfig, props.dragConfig);
+  const resize = useConfig<ResizeConfig>(
+    defaultResizeConfig,
+    props.resizeConfig
   );
-  const resizeConfig: ResizeConfig = useMemo(
-    () => ({ ...defaultResizeConfig, ...resizeConfigProp }),
-    [resizeConfigProp]
-  );
-  const dropConfig: DropConfig = useMemo(
-    () => ({ ...defaultDropConfig, ...dropConfigProp }),
-    [dropConfigProp]
-  );
+  const drop = useConfig<DropConfig>(defaultDropConfig, props.dropConfig);
+  const { enabled: isDroppable, touchEnabled = true } = drop;
+  const { touchDragSource = "[data-rgl-draggable]" } = drop;
 
-  // Destructure resolved configs for convenience
-  const { cols, rowHeight, maxRows, margin, containerPadding } = gridConfig;
-  const {
-    enabled: isDraggable,
-    bounded: isBounded,
-    handle: draggableHandle,
-    cancel: draggableCancel,
-    threshold: dragThreshold,
-    allowMobileScroll: dragAllowMobileScroll,
-    enableUserSelectHack: dragEnableUserSelectHack
-  } = dragConfig;
-  const {
-    enabled: isResizable,
-    handles: resizeHandles,
-    handleComponent: resizeHandle,
-    enableUserSelectHack: resizeEnableUserSelectHack
-  } = resizeConfig;
-  const {
-    enabled: isDroppable,
-    defaultItem: defaultDropItem,
-    onDragOver: dropConfigOnDragOver,
-    touchEnabled = true,
-    touchDragSource = "[data-rgl-draggable]"
-  } = dropConfig;
-
-  // Get compactor (use provided or get from type)
   const compactor = compactorProp ?? compactorFor("vertical");
-  const compactType = compactor.type;
-  const allowOverlap = compactor.allowOverlap;
-  const preventCollision = compactor.preventCollision ?? false;
-
-  // Resolve dropping item - memoized to avoid unstable reference in useCallback dependencies
-  const droppingItem = useMemo(
-    () =>
-      boundLayoutInput(
-        [
-          {
-            x: 0,
-            y: 0,
-            ...(droppingItemProp ?? {
-              // `dropConfig={{ defaultItem: undefined }}` is a valid Partial.
-              ...(defaultDropItem ?? defaultDropConfig.defaultItem),
-              // An own `i: undefined` must not replace the default id.
-              i: defaultDropItem?.i ?? "__dropping-elem__"
-            })
-          }
-        ],
-        { cols, maxRows },
-        warnScope
-      )[0]!,
-    [droppingItemProp, defaultDropItem, cols, maxRows, warnScope]
-  );
-
-  useDropIdCheck(isDroppable, droppingItem.i, children);
-
-  // Position strategy values
+  const { allowOverlap, preventCollision = false } = compactor;
   const useCSSTransforms = positionStrategy.type === "transform";
   const transformScale = positionStrategy.scale;
+  // Grid measurements shared by items, the placeholder and drop math.
+  const geometry = {
+    cols,
+    margin,
+    maxRows,
+    rowHeight,
+    containerWidth: width,
+    containerPadding: containerPadding ?? margin
+  };
+  const bound = (item: LayoutItem): LayoutItem =>
+    boundLayoutInput([item], { cols, maxRows }, warnScope)[0]!;
 
-  const effectiveContainerPadding = containerPadding ?? margin;
+  const droppingItem = useMemo(
+    () =>
+      bound({
+        x: 0,
+        y: 0,
+        ...(props.droppingItem ?? {
+          // `dropConfig={{ defaultItem: undefined }}` is a valid Partial.
+          ...(drop.defaultItem ?? defaultDropConfig.defaultItem),
+          // An own `i: undefined` must not replace the default id.
+          i: drop.defaultItem?.i ?? "__dropping-elem__"
+        })
+      } as LayoutItem),
+    // oxlint-disable-next-line react/exhaustive-deps
+    [props.droppingItem, drop.defaultItem, cols, maxRows, warnScope]
+  );
 
-  // State
+  // RGL_W018: a child using the dropping id vanishes on the next external drag.
+  useEffect(() => {
+    if (!isDroppable || !isDevelopment()) return;
+    let clash = false;
+    eachChild(children, key => {
+      clash ||= key === droppingItem.i;
+    });
+    if (!clash) return;
+    devWarn(
+      warnScope,
+      "RGL_W018",
+      `ReactGridLayout: a grid item uses the dropping item's id ${JSON.stringify(droppingItem.i)}. ` +
+        "The grid removes the item with this id whenever an external drag enters " +
+        "or leaves. Give a dropped item its own id in onDrop, or set " +
+        "dropConfig.defaultItem.i to an id no item uses."
+    );
+  }, [isDroppable, droppingItem.i, children, warnScope]);
+
   const [mounted, setMounted] = useState(false);
   const [layout, setLayout] = useState<Layout>(() =>
     synchronizeLayoutWithChildren(
@@ -502,113 +294,108 @@ function GridLayout(props: ResolvedGridLayoutProps): ReactElement {
   const [droppingPosition, setDroppingPosition] = useState<
     DroppingPosition | undefined
   >();
-  const droppingPositionRef = useRef<DroppingPosition | undefined>(undefined);
-  droppingPositionRef.current = droppingPosition;
 
-  // Refs for tracking previous state
   const oldDragItemRef = useRef<LayoutItem | null>(null);
   const oldResizeItemRef = useRef<LayoutItem | null>(null);
+  const settledRef = useRef<Settled | null>(null);
   const dragEnterCounterRef = useRef(0);
   const prevLayoutRef = useRef<Layout>(layout);
-  const prevPropsLayoutRef = useRef<Layout>(propsLayout);
-  const prevChildrenRef = useRef<React.ReactNode>(children);
-  const prevBoundsRef = useRef({ cols, maxRows });
-  const prevCompactorRef = useRef<Compactor>(compactor);
+  const prevRef = useRef({ propsLayout, children, cols, maxRows, compactor });
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
-  const touchDragActiveRef = useRef(false);
-  const activeTouchIdRef = useRef<number | null>(null);
-  // Mirror of droppingDOMNode for touch handlers — lets them read current
-  // placeholder state without re-binding document listeners on every move.
-  const droppingDOMNodeRef = useRef<ReactElement | null>(null);
+  const touchIdRef = useRef<number | null>(null);
+
+  // Mirrors for handlers that read current state without being rebuilt
+  // (#2204). The id index keeps lookups O(1) on large grids.
+  const layoutMap = useMemo(() => indexById(layout), [layout]);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const layoutMapRef = useRef(layoutMap);
+  layoutMapRef.current = layoutMap;
+  const droppingPositionRef = useRef(droppingPosition);
+  droppingPositionRef.current = droppingPosition;
+  const droppingDOMNodeRef = useRef(droppingDOMNode);
   droppingDOMNodeRef.current = droppingDOMNode;
-  // Mirror of onDropProp so the document touch listeners don't rebind when the
-  // consumer passes an inline onDrop (new identity every parent render). Synced
-  // in a layout effect so a native touchend can't observe an uncommitted prop.
   const onDropPropRef = useRef(onDropProp);
   useLayoutEffect(() => {
     onDropPropRef.current = onDropProp;
   });
 
-  // Ref to current layout - Critical for preventing infinite update loops (#2204).
-  // This allows callbacks to access the latest layout without including `layout`
-  // in dependency arrays, which would cause callbacks to be recreated on every
-  // layout change and trigger infinite re-renders via GridItem's useEffect.
-  const layoutRef = useRef<Layout>(layout);
-  layoutRef.current = layout;
+  const move = useCallback(
+    (from: Layout, item: LayoutItem, x: number, y: number) =>
+      moveWithoutMutation(
+        compactor.type,
+        from,
+        item,
+        x,
+        y,
+        true,
+        preventCollision,
+        allowOverlap
+      ),
+    [compactor.type, preventCollision, allowOverlap]
+  );
 
-  // Mount effect - call onLayoutChange with initial layout if it differs from props
+  useEffect(() => {
+    settledRef.current = null;
+  }, [compactor, cols, move]);
+
   useEffect(() => {
     setMounted(true);
-    // Possibly call back with layout on mount. This should be done after correcting the layout width
-    // to ensure we don't rerender with the wrong width.
-    if (!deepEqual(layout, propsLayout)) {
-      onLayoutChange(layout);
-    }
+    // Report the corrected layout when it differs from the prop.
+    if (!deepEqual(layout, propsLayout)) onLayoutChange(layout);
     // oxlint-disable-next-line react/exhaustive-deps
-  }, []); // Only run on mount
+  }, []);
 
-  // Sync layout from props
+  // Sync layout from props, children, bounds or compactor changes.
   useEffect(() => {
-    if (activeDrag) return; // Don't update during drag
-    if (droppingDOMNode) return; // Don't update during drop from outside
+    if (activeDrag || droppingDOMNode) return;
 
+    const prev = prevRef.current;
     const layoutChanged = !deepEqual(
       authoredLayout(propsLayout),
-      authoredLayout(prevPropsLayoutRef.current)
+      authoredLayout(prev.propsLayout)
     );
-    const childrenChanged = !childrenEqual(children, prevChildrenRef.current);
-    const compactorChanged = !sameCompactor(
-      compactor,
-      prevCompactorRef.current
-    );
-
-    const boundsChanged =
-      cols !== prevBoundsRef.current.cols ||
-      maxRows !== prevBoundsRef.current.maxRows;
-    if (layoutChanged || childrenChanged || compactorChanged || boundsChanged) {
-      const baseLayout = layoutChanged
+    const boundsChanged = cols !== prev.cols || maxRows !== prev.maxRows;
+    if (
+      layoutChanged ||
+      boundsChanged ||
+      !childrenEqual(children, prev.children) ||
+      !sameCompactor(compactor, prev.compactor)
+    ) {
+      const base = layoutChanged
         ? propsLayout
         : boundsChanged
           ? reboundLayout(layout, propsLayout, children, cols, maxRows)
           : layout;
-      const newLayout = synchronizeLayoutWithChildren(
-        baseLayout,
+      const next = synchronizeLayoutWithChildren(
+        base,
         children,
         cols,
         compactor,
         maxRows,
         warnScope
       );
-      // Only update if the layout actually changed (#2210)
-      // This prevents infinite loops when controlled state updates trigger
-      // sync effects that produce the same layout
-      if (!deepEqual(newLayout, layout)) {
-        setLayout(newLayout);
-      }
+      // Skip an identical result so controlled state cannot loop (#2210).
+      if (!deepEqual(next, layout)) setLayout(next);
     }
 
-    prevBoundsRef.current = { cols, maxRows };
-    prevPropsLayoutRef.current = propsLayout;
-    prevChildrenRef.current = children;
-    prevCompactorRef.current = compactor;
+    prevRef.current = { propsLayout, children, cols, maxRows, compactor };
   }, [
     warnScope,
     propsLayout,
     children,
     cols,
     maxRows,
-    compactType,
     compactor,
     activeDrag,
     droppingDOMNode,
     layout
   ]);
 
-  // The one path to onLayoutChange after mount. prevLayoutRef holds the last
-  // layout reported, so a gesture stop that reports synchronously and the
-  // effect below that sees the same layout a render later notify once (RX-5,
-  // #1984), and a drag that ends where it started notifies zero times (C-B2).
-  // `hideDropping` drops the transient dropping placeholder from the report.
+  // The one path to onLayoutChange after mount: prevLayoutRef is the last layout
+  // reported, so a stop and the effect below notify once (RX-5, #1984) and a
+  // drag that ends where it began notifies never (C-B2). `hideDropping` drops
+  // the placeholder (#2210).
   const notifyLayoutChange = useCallback(
     (next: Layout, hideDropping = false) => {
       if (sameLayout(next, prevLayoutRef.current)) return;
@@ -620,959 +407,527 @@ function GridLayout(props: ResolvedGridLayoutProps): ReactElement {
     [onLayoutChange, droppingItem.i]
   );
 
-  // Layout change callback
+  // Mid-gesture the only change is the transient placeholder (#2219).
   useEffect(() => {
-    // Suppress while a gesture is mid-flight: activeDrag covers internal
-    // drags/resizes, droppingDOMNode covers external drags (the placeholder is
-    // added/removed during hover but no real item moves — placeDroppingItem
-    // appends without compacting). Firing here would report a layout whose only
-    // change is the transient placeholder, which is filtered from the payload
-    // anyway (#2210, #2219). The committed drop removes the placeholder, so the
-    // post-drop layout change fires normally. Skipping the prevLayoutRef sync
-    // here is intentional — the suppressed states must not desync the
-    // comparison, or the real change would be compared against the placeholder.
     if (activeDrag || droppingDOMNode) return;
-    // Filter out dropping placeholder - it's transient internal state only (#2210)
-    // The dropping item should not be exposed to users until the actual drop happens.
-    // This prevents infinite loops in controlled state patterns where children derive
-    // from layout (e.g., children = layouts.map(...) with onLayoutChange={setLayouts}).
-    // The stop handlers report their layout unfiltered, as before, so a real item
-    // that happens to use the dropping id is never dropped from their report.
     notifyLayoutChange(layout, true);
   }, [layout, activeDrag, droppingDOMNode, notifyLayoutChange]);
 
-  // ============================================================================
-  // Container Height
-  // ============================================================================
-
-  const containerHeight = useMemo((): string | undefined => {
-    if (!autoSize) return undefined;
-    const nbRow = bottom(layout);
-    const containerPaddingY = effectiveContainerPadding[1];
-    return (
-      nbRow * rowHeight + (nbRow - 1) * margin[1] + containerPaddingY * 2 + "px"
-    );
-  }, [autoSize, layout, rowHeight, margin, effectiveContainerPadding]);
-
-  // ============================================================================
-  // Drag Handlers
-  // ============================================================================
+  const containerHeight = useMemo(() => {
+    const rows = bottom(layout);
+    const padding = geometry.containerPadding[1] * 2;
+    return `${rows * rowHeight + (rows - 1) * margin[1] + padding}px`;
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [layout, rowHeight, margin, containerPadding]);
 
   const onDragStart = useCallback(
     (i: string, _x: number, _y: number, data: GridDragEvent) => {
-      const currentLayout = layoutRef.current;
-      const l = getLayoutItem(currentLayout, i);
+      const l = layoutMapRef.current.get(i);
       if (!l) return;
 
-      const placeholder: LayoutItem = {
-        w: l.w,
-        h: l.h,
-        x: l.x,
-        y: l.y,
-        i
-      };
-
+      settledRef.current = null;
       oldDragItemRef.current = cloneLayoutItem(l);
-      setActiveDrag(placeholder);
-
-      onDragStartProp(currentLayout, l, l, null, data.e, data.node);
+      setActiveDrag({ w: l.w, h: l.h, x: l.x, y: l.y, i });
+      onDragStartProp(layoutRef.current, l, l, null, data.e, data.node);
     },
     [onDragStartProp]
   );
 
-  const onDrag = useCallback(
+  const onDrag = useEvent(
     (i: string, x: number, y: number, data: GridDragEvent) => {
       const currentLayout = layoutRef.current;
-      const oldDragItem = oldDragItemRef.current;
-      const l = getLayoutItem(currentLayout, i);
+      const l = layoutMapRef.current.get(i);
       if (!l) return;
+      const { e, node } = data;
+      const oldItem = oldDragItemRef.current;
 
-      // Move the element
-      const newLayout = moveWithoutMutation(
-        compactType,
-        currentLayout,
-        l,
-        x,
-        y,
-        true,
-        preventCollision,
-        allowOverlap
-      );
-      // Use compactor.compact() - it handles allowOverlap internally (#2213)
+      // A repeat of the last event over an unchanged layout (a pointer moving
+      // inside one cell) settles to the same state: report it, skip the rest.
+      const key = `${i},${x},${y}`;
+      const hit = settledRef.current;
+      if (hit?.key === key && hit.layout === currentLayout) {
+        onDragProp(hit.newLayout, oldItem, hit.moved, hit.placeholder, e, node);
+        return;
+      }
+
+      const newLayout = move(currentLayout, l, x, y);
       const compacted = compactor.compact(newLayout, cols);
-      // The placeholder shows where this event puts the item. Built from the
-      // layout before the move, it lagged one event behind (C-B2).
-      const landed = getLayoutItem(compacted, i) ?? l;
-      const placeholder: LayoutItem = {
-        w: landed.w,
-        h: landed.h,
-        x: landed.x,
-        y: landed.y,
-        i
-      };
+      // The placeholder shows where this event puts the item (C-B2).
+      const landed = compacted.find(item => item.i === i) ?? l;
+      const { w, h } = landed;
+      const placeholder = { w, h, x: landed.x, y: landed.y, i };
+      const moved = movedItem(currentLayout, newLayout, l);
 
-      onDragProp(
+      onDragProp(newLayout, oldItem, moved, placeholder, e, node);
+
+      settledRef.current = {
+        key,
+        layout: compacted,
         newLayout,
-        oldDragItem,
-        movedItem(currentLayout, newLayout, l),
-        placeholder,
-        data.e,
-        data.node
-      );
-
+        moved,
+        placeholder
+      };
       setLayout(compacted);
       setActiveDrag(placeholder);
-    },
-    [preventCollision, compactType, cols, allowOverlap, compactor, onDragProp]
+    }
   );
 
-  const onDragStop = useCallback(
+  const onDragStop = useEvent(
     (i: string, x: number, y: number, data: GridDragEvent) => {
-      if (!oldDragItemRef.current) return;
+      const oldItem = oldDragItemRef.current;
+      const l = layoutMapRef.current.get(i);
+      if (!oldItem || !l) return;
 
       const currentLayout = layoutRef.current;
-      const oldDragItem = oldDragItemRef.current;
-      const l = getLayoutItem(currentLayout, i);
-      if (!l) return;
-
-      const newLayout = moveWithoutMutation(
-        compactType,
-        currentLayout,
-        l,
-        x,
-        y,
-        true,
-        preventCollision,
-        allowOverlap
-      );
-
-      const moved = movedItem(currentLayout, newLayout, l);
-      // Use compactor.compact() - it handles allowOverlap internally (#2213)
+      const newLayout = move(currentLayout, l, x, y);
       const finalLayout = compactor.compact(newLayout, cols);
+      const moved = movedItem(currentLayout, newLayout, l);
+      onDragStopProp(finalLayout, oldItem, moved, null, data.e, data.node);
 
-      onDragStopProp(finalLayout, oldDragItem, moved, null, data.e, data.node);
-
+      settledRef.current = null;
       oldDragItemRef.current = null;
       setActiveDrag(null);
       setLayout(finalLayout);
       notifyLayoutChange(finalLayout);
-    },
-    [
-      preventCollision,
-      compactType,
-      cols,
-      allowOverlap,
-      compactor,
-      onDragStopProp,
-      notifyLayoutChange
-    ]
+    }
   );
-
-  // ============================================================================
-  // Resize Handlers
-  // ============================================================================
 
   const onResizeStart = useCallback(
     (i: string, _w: number, _h: number, data: GridResizeEvent) => {
-      const currentLayout = layoutRef.current;
-      const l = getLayoutItem(currentLayout, i);
+      const l = layoutMapRef.current.get(i);
       if (!l) return;
 
+      settledRef.current = null;
       oldResizeItemRef.current = cloneLayoutItem(l);
       setResizing(true);
-
-      onResizeStartProp(currentLayout, l, l, null, data.e, data.node);
+      onResizeStartProp(layoutRef.current, l, l, null, data.e, data.node);
     },
     [onResizeStartProp]
   );
 
-  const onResize = useCallback(
+  const onResize = useEvent(
     (i: string, w: number, h: number, data: GridResizeEvent) => {
       const currentLayout = layoutRef.current;
-      const oldResizeItem = oldResizeItemRef.current;
-      const { handle } = data;
+      const { handle, e, node } = data;
+      const oldItem = oldResizeItemRef.current;
 
-      let shouldMoveItem = false;
-      let newX: number | undefined;
-      let newY: number | undefined;
+      const key = `${i},${w},${h},${handle}`;
+      const hit = settledRef.current;
+      if (hit?.key === key && hit.layout === currentLayout) {
+        onResizeProp(
+          hit.newLayout,
+          oldItem,
+          hit.moved,
+          hit.placeholder,
+          e,
+          node
+        );
+        return;
+      }
+      const item = layoutMapRef.current.get(i);
+      if (!item) return;
 
-      const [newLayout, l] = withLayoutItem(currentLayout, i, item => {
-        newX = item.x;
-        newY = item.y;
-
-        // Handle corner/edge resizing that affects position
-        if (["sw", "w", "nw", "n", "ne"].includes(handle)) {
-          if (["sw", "nw", "w"].includes(handle)) {
-            newX = item.x + (item.w - w);
-            w = item.x !== newX && newX < 0 ? item.w : w;
-            newX = newX < 0 ? 0 : newX;
-          }
-
-          if (["ne", "n", "nw"].includes(handle)) {
-            newY = item.y + (item.h - h);
-            h = item.y !== newY && newY < 0 ? item.h : h;
-            newY = newY < 0 ? 0 : newY;
-          }
-
-          shouldMoveItem = true;
+      // West and north handles move the item as they resize; at the grid edge
+      // the size is kept and the item snaps to the edge.
+      let { x, y } = item;
+      let shouldMove = isWest(handle) || isNorth(handle);
+      if (isWest(handle)) {
+        x = item.x + (item.w - w);
+        if (x < 0) [w, x] = [item.w, 0];
+      }
+      if (isNorth(handle)) {
+        y = item.y + (item.h - h);
+        if (y < 0) [h, y] = [item.h, 0];
+      }
+      if (preventCollision && !allowOverlap) {
+        const target = { ...item, w, h, x, y };
+        if (getAllCollisions(currentLayout, target).some(c => c.i !== i)) {
+          [x, y, w, h, shouldMove] = [item.x, item.y, item.w, item.h, false];
         }
+      }
 
-        // Check for collisions if preventCollision is enabled
-        if (preventCollision && !allowOverlap) {
-          const collisions = getAllCollisions(currentLayout, {
-            ...item,
-            w,
-            h,
-            x: newX ?? item.x,
-            y: newY ?? item.y
-          }).filter(layoutItem => layoutItem.i !== item.i);
-
-          if (collisions.length > 0) {
-            newY = item.y;
-            h = item.h;
-            newX = item.x;
-            w = item.w;
-            shouldMoveItem = false;
-          }
-        }
-
-        (item as Mutable<LayoutItem>).w = w;
-        (item as Mutable<LayoutItem>).h = h;
-        // North-side resizes anchor the bottom edge: apply the computed y so
-        // the item shrinks from the top instead of staying put and sliding up
-        // (#2203).
-        if (handle === "n" || handle === "nw" || handle === "ne") {
-          (item as Mutable<LayoutItem>).y = newY ?? item.y;
-        }
-
-        return item;
-      });
-
+      // A north-side resize anchors the bottom edge: the item shrinks from the
+      // top instead of staying put and sliding up (#2203).
+      const [resizedLayout, l] = withLayoutItem(currentLayout, i, it =>
+        Object.assign(
+          it as Mutable<LayoutItem>,
+          { w, h },
+          isNorth(handle) && { y }
+        )
+      );
       if (!l) return;
 
-      let finalLayout = newLayout;
-      if (shouldMoveItem && newX !== undefined && newY !== undefined) {
-        finalLayout = moveWithoutMutation(
-          compactType,
-          newLayout,
-          l,
-          newX,
-          newY,
-          true,
-          preventCollision,
-          allowOverlap
-        );
-      }
-      const moved = movedItem(newLayout, finalLayout, l);
+      const finalLayout = shouldMove
+        ? move(resizedLayout, l, x, y)
+        : resizedLayout;
+      const moved = movedItem(resizedLayout, finalLayout, l);
+      const { w: mw, h: mh, x: mx, y: my } = moved;
+      const placeholder = { w: mw, h: mh, x: mx, y: my, i, static: true };
 
-      const placeholder: LayoutItem = {
-        w: moved.w,
-        h: moved.h,
-        x: moved.x,
-        y: moved.y,
-        i,
-        static: true
-      };
+      onResizeProp(finalLayout, oldItem, moved, placeholder, e, node);
 
-      onResizeProp(
-        finalLayout,
-        oldResizeItem,
+      const compacted = compactor.compact(finalLayout, cols);
+      // Compaction floats items up, which would slide a north-resized item
+      // past the one above it: re-apply the anchored y (#2203).
+      const resized = compacted.find(it => it.i === i);
+      if (resized && isNorth(handle)) (resized as Mutable<LayoutItem>).y = my;
+
+      settledRef.current = {
+        key,
+        layout: compacted,
+        newLayout: finalLayout,
         moved,
-        placeholder,
-        data.e,
-        data.node
-      );
-
-      // Use compactor.compact() - it handles allowOverlap internally (#2213)
-      const compactedLayout = compactor.compact(finalLayout, cols);
-      // A north-handle resize anchors the bottom edge: compaction floats items
-      // up, which would slide the resized item past the minH-locked item above.
-      // Re-apply the anchored y after compaction so the live resize tracks the
-      // pointer (#2203).
-      if (handle === "n" || handle === "nw" || handle === "ne") {
-        const resized = compactedLayout.find(item => item.i === i);
-        if (resized) {
-          (resized as Mutable<LayoutItem>).y = moved.y;
-        }
-      }
-      setLayout(compactedLayout);
+        placeholder
+      };
+      setLayout(compacted);
       setActiveDrag(placeholder);
-    },
-    [preventCollision, compactType, cols, allowOverlap, compactor, onResizeProp]
+    }
   );
 
-  const onResizeStop = useCallback(
+  const onResizeStop = useEvent(
     (i: string, _w: number, _h: number, data: GridResizeEvent) => {
-      const currentLayout = layoutRef.current;
-      const oldResizeItem = oldResizeItemRef.current;
-      const l = getLayoutItem(currentLayout, i);
-
-      // Use compactor.compact() - it handles allowOverlap internally (#2213)
-      const finalLayout = compactor.compact(currentLayout, cols);
-
+      const finalLayout = compactor.compact(layoutRef.current, cols);
+      const l = layoutMapRef.current.get(i) ?? null;
       onResizeStopProp(
         finalLayout,
-        oldResizeItem,
-        l ?? null,
+        oldResizeItemRef.current,
+        l,
         null,
         data.e,
         data.node
       );
 
+      settledRef.current = null;
       oldResizeItemRef.current = null;
       setActiveDrag(null);
       setResizing(false);
       setLayout(finalLayout);
       notifyLayoutChange(finalLayout);
-    },
-    [cols, compactor, onResizeStopProp, notifyLayoutChange]
+    }
   );
 
-  // ============================================================================
-  // Shared drop pipeline helpers (used by both the HTML5 drag-over and the
-  // touch adapter so the two event sources stay behaviorally identical)
-  // ============================================================================
+  // The drop pipeline below is shared by the HTML5 drag-over and the touch
+  // adapter so the two event sources behave identically.
 
-  /**
-   * Create or update the dropping placeholder + its layout entry.
-   * Both handleDragOver and the touch adapter call this after computing a
-   * drop position; they differ only in which dropping item they place.
-   */
-  const placeDroppingItem = useCallback(
-    (
-      itemToPlace: { i: string; w: number; h: number },
-      newDroppingPosition: DroppingPosition,
-      calculatedXY: { x: number; y: number },
-      hasPlaceholder: boolean
-    ) => {
-      // Move the dropping item to the hovered cell the way a drag does, so it
-      // pushes the items it lands on (#2313), and keep its layout entry on the
-      // latest cell so commitDrop/onDrop reads it (#2284). The compactor still
-      // writes into the items it is given, so this works on copies: the layout
-      // already sent to onLayoutChange stays untouched.
-      const moveToHoveredCell = (current: Layout): Layout => {
-        const item = getLayoutItem(current, itemToPlace.i);
-        if (!item) return current;
-        const target = boundLayoutInput(
-          [{ ...item, x: calculatedXY.x, y: calculatedXY.y }],
-          { cols, maxRows },
-          warnScope
-        )[0]!;
-        if (item.x === target.x && item.y === target.y) return current;
-        const working = current.map(cloneLayoutItem);
-        const moved = moveWithoutMutation(
-          compactType,
-          working,
-          getLayoutItem(working, itemToPlace.i)!,
-          target.x,
-          target.y,
-          true,
-          preventCollision,
-          allowOverlap
-        );
-        return compactor.compact(moved, cols);
-      };
+  /** Create or update the dropping placeholder and its layout entry. */
+  const placeDroppingItem = (
+    item: { i: string; w: number; h: number },
+    position: DroppingPosition,
+    xy: { x: number; y: number },
+    hasPlaceholder: boolean
+  ) => {
+    // Move the dropping item to the hovered cell the way a drag does, so it
+    // pushes the items it lands on (#2313), and keep its layout entry on the
+    // latest cell so commitDrop/onDrop reads it (#2284). The compactor writes
+    // into the items it is given, so this works on copies: the layout already
+    // sent to onLayoutChange stays untouched.
+    const moveToHoveredCell = (current: Layout): Layout => {
+      const placed = current.find(l => l.i === item.i);
+      if (!placed) return current;
+      const target = bound({ ...placed, x: xy.x, y: xy.y });
+      if (placed.x === target.x && placed.y === target.y) return current;
+      const working = current.map(cloneLayoutItem);
+      const from = working.find(l => l.i === item.i)!;
+      return compactor.compact(move(working, from, target.x, target.y), cols);
+    };
 
-      if (!hasPlaceholder) {
-        setDroppingDOMNode(<div key={itemToPlace.i} />);
-        setDroppingPosition(newDroppingPosition);
-        // Filter out any stale __dropping-elem__ before adding the new one.
-        // This prevents duplicate IDs caused by a race condition where
-        // handleDragLeave's removeDroppingPlaceholder() checks layoutRef
-        // before a batched setLayout from a previous handleDragOver has
-        // rendered, leaving __dropping-elem__ in the layout while
-        // droppingDOMNode is null.
-        const baseLayout = layoutRef.current.filter(l => l.i !== itemToPlace.i);
-        // Enter below every item, then move in, so a first hover on an
-        // occupied cell pushes like any later one.
-        const entry = boundLayoutInput(
-          [
-            {
-              ...itemToPlace,
-              x: calculatedXY.x,
-              y: bottom(baseLayout),
-              static: false,
-              isDraggable: true
-            }
-          ],
-          { cols, maxRows },
-          warnScope
-        )[0]!;
-        setLayout(moveToHoveredCell([...baseLayout, entry]));
-      } else if (droppingPositionRef.current) {
-        const shouldUpdate =
-          droppingPositionRef.current.left !== newDroppingPosition.left ||
-          droppingPositionRef.current.top !== newDroppingPosition.top;
-        if (shouldUpdate) {
-          setDroppingPosition(newDroppingPosition);
-          setLayout(moveToHoveredCell);
-        }
-      }
-    },
-    [
-      cols,
-      maxRows,
-      preventCollision,
-      compactType,
-      allowOverlap,
-      compactor,
-      warnScope
-    ]
-  );
-
-  const applyTouchDropPosition = useCallback(
-    (clientX: number, clientY: number, nativeEvent: Event) => {
-      const gridEl = gridContainerRef.current;
-      if (!gridEl) return;
-
-      const { newDroppingPosition, calculatedXY } = computeDropPosition({
-        clientX,
-        clientY,
-        gridElement: gridEl,
-        droppingItem,
-        event: nativeEvent,
-        transformScale,
-        cols,
-        margin: margin as [number, number],
-        maxRows,
-        rowHeight,
-        width,
-        containerPadding: effectiveContainerPadding as [number, number]
+    if (!hasPlaceholder) {
+      setDroppingDOMNode(<div key={item.i} />);
+      setDroppingPosition(position);
+      // Drop a stale placeholder a batched setLayout may have left behind
+      // (see removeDroppingPlaceholder). Enter below every item, then move in,
+      // so a first hover on an occupied cell pushes like any later one.
+      const base = layoutRef.current.filter(l => l.i !== item.i);
+      const entry = bound({
+        ...item,
+        x: xy.x,
+        y: bottom(base),
+        static: false,
+        isDraggable: true
       });
-
-      placeDroppingItem(
-        droppingItem,
-        newDroppingPosition,
-        calculatedXY,
-        !!droppingDOMNodeRef.current
-      );
-    },
-    [
-      droppingItem,
-      transformScale,
-      cols,
-      margin,
-      maxRows,
-      rowHeight,
-      width,
-      effectiveContainerPadding,
-      placeDroppingItem
-    ]
-  );
-
-  // Drop Handlers
-  // ============================================================================
-
-  const removeDroppingPlaceholder = useCallback(() => {
-    // Guard against being called when there's no dropping item (#2210)
-    // This makes the function idempotent and safe to call multiple times
-    const currentLayout = layoutRef.current;
-    const hasDroppingItem = currentLayout.some(l => l.i === droppingItem.i);
-    if (!hasDroppingItem) {
-      // Nothing to remove, just ensure state is clean
-      setDroppingDOMNode(null);
-      setActiveDrag(null);
-      setDroppingPosition(undefined);
+      setLayout(moveToHoveredCell([...base, entry]));
       return;
     }
+    const last = droppingPositionRef.current;
+    if (last && (last.left !== position.left || last.top !== position.top)) {
+      setDroppingPosition(position);
+      setLayout(moveToHoveredCell);
+    }
+  };
 
-    // Use compactor.compact() - it handles allowOverlap internally (#2213)
-    const newLayout = compactor.compact(
-      currentLayout.filter(l => l.i !== droppingItem.i),
-      cols
-    );
-
-    // Sync the ref now, not on the next render: an onDrag from the dropping
-    // item that runs before that render must find no dropping item and bail,
-    // or it re-sets activeDrag after we clear it and a placeholder is left
-    // behind (#2248, the same race as #2239).
-    layoutRef.current = newLayout;
-    setLayout(newLayout);
+  const removeDroppingPlaceholder = useCallback(() => {
+    // Idempotent: with nothing to remove it only resets the drop state (#2210).
+    const current = layoutRef.current;
+    if (current.some(l => l.i === droppingItem.i)) {
+      const next = compactor.compact(
+        current.filter(l => l.i !== droppingItem.i),
+        cols
+      );
+      // Sync the refs now, not on the next render: an onDrag from the dropping
+      // item that runs first must find no dropping item and bail, or it
+      // re-sets activeDrag and leaves a placeholder behind (#2248, #2239).
+      layoutRef.current = next;
+      layoutMapRef.current = indexById(next);
+      setLayout(next);
+    }
     setDroppingDOMNode(null);
     setActiveDrag(null);
     setDroppingPosition(undefined);
   }, [droppingItem.i, cols, compactor]);
 
-  const handleDragOver = useCallback(
-    (e: ReactDragEvent): void | false => {
-      e.preventDefault();
-      e.stopPropagation();
-
-      // Firefox hack
-      if (
-        isFirefox &&
-        !(e.nativeEvent.target as HTMLElement)?.classList.contains(
-          layoutClassName
-        )
-      ) {
-        return false;
-      }
-
-      // Use dropConfig.onDragOver if provided, otherwise fall back to onDropDragOver prop (#2212)
-      // dropConfig.onDragOver uses native DragEvent, onDropDragOver uses React's DragEvent
-      const rawResult = dropConfigOnDragOver
-        ? dropConfigOnDragOver(e.nativeEvent as DragEvent)
-        : onDropDragOverProp(e);
-      if (rawResult === false) {
-        if (droppingDOMNode) {
-          removeDroppingPlaceholder();
-        }
-        return false;
-      }
-      const {
-        dragOffsetX = 0,
-        dragOffsetY = 0,
-        ...onDragOverResult
-      } = rawResult ?? {};
-
-      const finalDroppingItem = boundLayoutInput(
-        [{ ...droppingItem, ...onDragOverResult }],
-        { cols, maxRows },
-        warnScope
-      )[0]!;
-
-      const { newDroppingPosition, calculatedXY } = computeDropPosition({
-        clientX: e.clientX,
-        clientY: e.clientY,
-        gridElement: e.currentTarget as HTMLElement,
-        droppingItem: finalDroppingItem,
-        event: e.nativeEvent,
-        dragOffsetX,
-        dragOffsetY,
-        transformScale,
-        cols,
-        margin: margin as [number, number],
-        maxRows,
-        rowHeight,
-        width,
-        containerPadding: effectiveContainerPadding as [number, number]
-      });
-
-      placeDroppingItem(
-        finalDroppingItem,
-        newDroppingPosition,
-        calculatedXY,
-        !!droppingDOMNode
-      );
-    },
-    [
-      warnScope,
-      droppingDOMNode,
-      droppingItem,
-      dropConfigOnDragOver,
-      onDropDragOverProp,
-      removeDroppingPlaceholder,
-      placeDroppingItem,
-      transformScale,
-      cols,
-      margin,
-      maxRows,
-      rowHeight,
-      width,
-      effectiveContainerPadding
-    ]
-  );
-
-  const handleDragLeave = useCallback(
-    (e: ReactDragEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      dragEnterCounterRef.current--;
-
-      // Guard against negative counter (#2210)
-      // This can happen in edge cases with event timing or bubbling
-      if (dragEnterCounterRef.current < 0) {
-        dragEnterCounterRef.current = 0;
-      }
-
-      if (dragEnterCounterRef.current === 0) {
-        removeDroppingPlaceholder();
-      }
-    },
-    [removeDroppingPlaceholder]
-  );
-
-  const handleDragEnter = useCallback((e: ReactDragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    dragEnterCounterRef.current++;
-  }, []);
-
-  /**
-   * Commit a drop: find the placed item, clear the placeholder, fire onDrop.
-   * Shared by desktop handleDrop and the touch adapter's touchend.
-   */
+  /** Find the placed item, clear the placeholder, fire onDrop. */
   const commitDrop = useCallback(
     (nativeEvent: Event) => {
-      const currentLayout = layoutRef.current;
-      const item = currentLayout.find(l => l.i === droppingItem.i);
+      const current = layoutRef.current;
+      const item = current.find(l => l.i === droppingItem.i);
       removeDroppingPlaceholder();
-      onDropPropRef.current(currentLayout, item, nativeEvent);
+      onDropPropRef.current(current, item, nativeEvent);
     },
     [droppingItem.i, removeDroppingPlaceholder]
   );
 
-  const handleDrop = useCallback(
-    (e: ReactDragEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      dragEnterCounterRef.current = 0;
-      commitDrop(e.nativeEvent);
-    },
-    [commitDrop]
-  );
+  const placeAt = (
+    point: { clientX: number; clientY: number },
+    gridElement: HTMLElement,
+    item: LayoutItem,
+    event: Event,
+    offset?: { dragOffsetX?: number; dragOffsetY?: number }
+  ) => {
+    const { newDroppingPosition, calculatedXY } = computeDropPosition({
+      ...geometry,
+      ...point,
+      ...offset,
+      gridElement,
+      droppingItem: item,
+      event,
+      transformScale
+    } as Parameters<typeof computeDropPosition>[0]);
+    placeDroppingItem(
+      item,
+      newDroppingPosition,
+      calculatedXY,
+      !!droppingDOMNodeRef.current
+    );
+  };
+  const placeAtRef = useRef(placeAt);
+  placeAtRef.current = placeAt;
 
-  // ============================================================================
-  // Touch external-drop adapter
-  // ============================================================================
-  //
-  // HTML5 dragover/drop never fires on touch devices, so external drag-and-drop
-  // (drop-from-outside) is dead on mobile. This adapter translates touch events
-  // on a user-marked source element into the same drop pipeline handleDragOver/
-  // handleDrop use: touchmove places the dropping placeholder under the finger,
-  // touchend commits it via onDrop, and any touch leaving the grid removes the
-  // placeholder.
-  //
-  // Listeners are attached to the document because the source element is outside
-  // the grid: a touch that starts on a sibling element retargets touchmove to the
-  // element where touchstart fired, so the grid's own handlers would never see it.
+  const handleDragOver = (e: ReactDragEvent): void | false => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const target = e.nativeEvent.target as HTMLElement | null;
+    if (isFirefox && !target?.classList.contains(layoutClassName)) return false;
+
+    // dropConfig.onDragOver takes the native event, onDropDragOver React's (#2212).
+    const result = drop.onDragOver
+      ? drop.onDragOver(e.nativeEvent as DragEvent)
+      : onDropDragOverProp(e);
+    if (result === false) {
+      if (droppingDOMNode) removeDroppingPlaceholder();
+      return false;
+    }
+    const { dragOffsetX, dragOffsetY, ...overrides } = result ?? {};
+    placeAt(
+      e,
+      e.currentTarget as HTMLElement,
+      bound({ ...droppingItem, ...overrides }),
+      e.nativeEvent,
+      { dragOffsetX, dragOffsetY }
+    );
+  };
+
+  const handleDragEnter = (e: ReactDragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragEnterCounterRef.current++;
+  };
+
+  const handleDragLeave = (e: ReactDragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    // Clamp: event timing and bubbling can underflow the counter (#2210).
+    dragEnterCounterRef.current = Math.max(0, dragEnterCounterRef.current - 1);
+    if (dragEnterCounterRef.current === 0) removeDroppingPlaceholder();
+  };
+
+  const handleDrop = (e: ReactDragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragEnterCounterRef.current = 0;
+    commitDrop(e.nativeEvent);
+  };
+
+  // HTML5 dragover/drop never fire on touch devices. This adapter feeds touch
+  // events on a marked source element into the same pipeline: touchmove places
+  // the placeholder under the finger, touchend commits it, and a touch that
+  // leaves the grid removes it. The listeners sit on the document because the
+  // source is outside the grid, and a touch retargets to where it started.
   useEffect(() => {
-    if (!isDroppable || !touchEnabled) return;
-
     const gridEl = gridContainerRef.current;
-    if (!gridEl) return;
+    if (!isDroppable || !touchEnabled || !gridEl) return;
 
-    const isOverGrid = (clientX: number, clientY: number): boolean => {
-      const el = document.elementFromPoint(clientX, clientY);
-      return el ? gridEl.contains(el as Node) : false;
-    };
-
-    const isSourceElement = (target: EventTarget | null): boolean => {
-      if (!(target instanceof HTMLElement)) return false;
-      return target.closest(touchDragSource) !== null;
-    };
-
-    const getTouch = (e: TouchEvent): Touch | undefined => {
-      const touches = e.changedTouches;
-      if (!touches || touches.length === 0) return undefined;
-      const id = activeTouchIdRef.current;
-      if (id === null) return touches[0];
-      for (let i = 0; i < touches.length; i++) {
-        const touch = touches[i];
-        if (touch && touch.identifier === id) return touch;
-      }
-      return undefined;
-    };
-
-    const handleTouchStart = (e: TouchEvent): void => {
-      if (!isSourceElement(e.target)) return;
-      if (activeTouchIdRef.current !== null) return;
-      e.preventDefault();
-      const touch = e.changedTouches?.[0];
-      if (!touch) return;
-      activeTouchIdRef.current = touch.identifier;
-      touchDragActiveRef.current = true;
-    };
-
-    const handleTouchMove = (e: TouchEvent): void => {
-      if (!touchDragActiveRef.current) return;
-      e.preventDefault();
-      const touch = getTouch(e);
-      if (!touch) return;
-      if (!isOverGrid(touch.clientX, touch.clientY)) {
-        if (droppingDOMNodeRef.current) removeDroppingPlaceholder();
+    const onTouch = (e: TouchEvent) => {
+      const { type, target } = e;
+      if (type === "touchstart") {
+        const source =
+          target instanceof HTMLElement && target.closest(touchDragSource);
+        const touch = e.changedTouches?.[0];
+        if (!source || touchIdRef.current !== null || !touch) return;
+        e.preventDefault();
+        touchIdRef.current = touch.identifier;
         return;
       }
-      applyTouchDropPosition(touch.clientX, touch.clientY, e);
-    };
-
-    const handleTouchEnd = (e: TouchEvent): void => {
-      if (!touchDragActiveRef.current) return;
-      e.preventDefault();
-      const touch = getTouch(e);
-      touchDragActiveRef.current = false;
-      activeTouchIdRef.current = null;
-      if (!touch) return;
-      if (!isOverGrid(touch.clientX, touch.clientY)) {
+      const id = touchIdRef.current;
+      if (id === null) return;
+      if (type === "touchcancel") {
+        touchIdRef.current = null;
         removeDroppingPlaceholder();
         return;
       }
-      // Commit the drop — same path as handleDrop
-      commitDrop(e);
-    };
-
-    const handleTouchCancel = (): void => {
-      if (!touchDragActiveRef.current) return;
-      touchDragActiveRef.current = false;
-      activeTouchIdRef.current = null;
-      removeDroppingPlaceholder();
+      e.preventDefault();
+      const touches = Array.from(e.changedTouches ?? []);
+      const touch = touches.find(t => t.identifier === id);
+      if (type === "touchend") touchIdRef.current = null;
+      if (!touch) return;
+      const el = document.elementFromPoint(touch.clientX, touch.clientY);
+      const over = !!el && gridEl.contains(el);
+      if (type === "touchend") {
+        if (over) commitDrop(e);
+        else removeDroppingPlaceholder();
+      } else if (over) {
+        placeAtRef.current(touch, gridEl, droppingItem, e);
+      } else if (droppingDOMNodeRef.current) {
+        removeDroppingPlaceholder();
+      }
     };
 
     const opts: AddEventListenerOptions = { passive: false };
-    document.addEventListener("touchstart", handleTouchStart, opts);
-    document.addEventListener("touchmove", handleTouchMove, opts);
-    document.addEventListener("touchend", handleTouchEnd, opts);
-    document.addEventListener("touchcancel", handleTouchCancel, opts);
-
+    const types = ["touchstart", "touchmove", "touchend", "touchcancel"];
+    for (const type of types)
+      document.addEventListener(type, onTouch as EventListener, opts);
     return () => {
-      document.removeEventListener("touchstart", handleTouchStart, opts);
-      document.removeEventListener("touchmove", handleTouchMove, opts);
-      document.removeEventListener("touchend", handleTouchEnd, opts);
-      document.removeEventListener("touchcancel", handleTouchCancel, opts);
+      for (const type of types)
+        document.removeEventListener(type, onTouch as EventListener, opts);
     };
   }, [
     isDroppable,
     touchEnabled,
     touchDragSource,
-    applyTouchDropPosition,
+    droppingItem,
     removeDroppingPlaceholder,
-    commitDrop,
-    droppingItem.i
+    commitDrop
   ]);
 
-  // ============================================================================
-  // Render Helpers
-  // ============================================================================
+  const processGridItem = (
+    child: ReactElement,
+    isDroppingItem?: boolean
+  ): ReactElement | null => {
+    const l = child?.key ? layoutMap.get(String(child.key)) : undefined;
+    if (!l) return null;
 
-  const processGridItem = useCallback(
-    (
-      child: ReactElement,
-      isDroppingItem?: boolean
-    ): ReactElement | null | undefined => {
-      if (!child || !child.key) return null;
-
-      const l = getLayoutItem(layout, String(child.key));
-      if (!l) return null;
-
-      const draggable =
-        typeof l.isDraggable === "boolean"
-          ? l.isDraggable
-          : !l.static && isDraggable;
-      const resizable =
-        typeof l.isResizable === "boolean"
-          ? l.isResizable
-          : !l.static && isResizable;
-      const resizeHandlesOptions = l.resizeHandles || [...resizeHandles];
-      const bounded = draggable && isBounded && l.isBounded !== false;
-
-      // Cast resize handle to expected type (function signature is compatible)
-      const resizeHandleElement = resizeHandle as ResizeHandle | undefined;
-
-      return (
-        <GridItem
-          key={l.i}
-          containerWidth={width}
-          cols={cols}
-          margin={margin}
-          containerPadding={effectiveContainerPadding}
-          maxRows={maxRows}
-          rowHeight={rowHeight}
-          cancel={draggableCancel}
-          handle={draggableHandle}
-          onDragStart={onDragStart}
-          onDrag={onDrag}
-          onDragStop={onDragStop}
-          onResizeStart={onResizeStart}
-          onResize={onResize}
-          onResizeStop={onResizeStop}
-          isDraggable={draggable}
-          isResizable={resizable}
-          isBounded={bounded}
-          allowMobileScroll={dragAllowMobileScroll}
-          dragEnableUserSelectHack={dragEnableUserSelectHack}
-          resizeEnableUserSelectHack={resizeEnableUserSelectHack}
-          useCSSTransforms={useCSSTransforms && mounted}
-          usePercentages={!mounted}
-          transformScale={transformScale}
-          positionStrategy={positionStrategy}
-          dragThreshold={dragThreshold}
-          w={l.w}
-          h={l.h}
-          x={l.x}
-          y={l.y}
-          i={l.i}
-          minH={l.minH}
-          minW={l.minW}
-          maxH={l.maxH}
-          maxW={l.maxW}
-          static={l.static}
-          droppingPosition={isDroppingItem ? droppingPosition : undefined}
-          resizeHandles={resizeHandlesOptions}
-          resizeHandle={resizeHandleElement}
-          constraints={constraints}
-          layoutItem={l}
-          layout={layout}
-        >
-          {child}
-        </GridItem>
-      );
-    },
-    [
-      layout,
-      width,
-      cols,
-      margin,
-      effectiveContainerPadding,
-      maxRows,
-      rowHeight,
-      draggableCancel,
-      draggableHandle,
-      onDragStart,
-      onDrag,
-      onDragStop,
-      onResizeStart,
-      onResize,
-      onResizeStop,
-      isDraggable,
-      isResizable,
-      isBounded,
-      dragAllowMobileScroll,
-      dragEnableUserSelectHack,
-      resizeEnableUserSelectHack,
-      useCSSTransforms,
-      mounted,
-      transformScale,
-      positionStrategy,
-      dragThreshold,
-      droppingPosition,
-      resizeHandles,
-      resizeHandle,
-      constraints
-    ]
-  );
-
-  const renderPlaceholder = (): ReactElement | null => {
-    if (!activeDrag) return null;
+    const draggable = l.isDraggable ?? (!l.static && drag.enabled);
+    const resizable = l.isResizable ?? (!l.static && resize.enabled);
 
     return (
       <GridItem
-        w={activeDrag.w}
-        h={activeDrag.h}
-        x={activeDrag.x}
-        y={activeDrag.y}
-        i={activeDrag.i}
-        className={`react-grid-placeholder ${resizing ? "placeholder-resizing" : ""}`}
-        containerWidth={width}
-        cols={cols}
-        margin={margin}
-        containerPadding={effectiveContainerPadding}
-        maxRows={maxRows}
-        rowHeight={rowHeight}
-        isDraggable={false}
-        isResizable={false}
-        isBounded={false}
-        useCSSTransforms={useCSSTransforms}
+        {...geometry}
+        key={l.i}
+        i={l.i}
+        x={l.x}
+        y={l.y}
+        w={l.w}
+        h={l.h}
+        minW={l.minW}
+        maxW={l.maxW}
+        minH={l.minH}
+        maxH={l.maxH}
+        static={l.static}
+        cancel={drag.cancel}
+        handle={drag.handle}
+        onDragStart={onDragStart}
+        onDrag={onDrag}
+        onDragStop={onDragStop}
+        onResizeStart={onResizeStart}
+        onResize={onResize}
+        onResizeStop={onResizeStop}
+        isDraggable={draggable}
+        isResizable={resizable}
+        isBounded={draggable && drag.bounded && l.isBounded !== false}
+        allowMobileScroll={drag.allowMobileScroll}
+        dragEnableUserSelectHack={drag.enableUserSelectHack}
+        resizeEnableUserSelectHack={resize.enableUserSelectHack}
+        cssTransforms={useCSSTransforms && mounted}
         transformScale={transformScale}
+        positionStrategy={positionStrategy}
+        dragThreshold={drag.threshold}
+        droppingPosition={isDroppingItem ? droppingPosition : undefined}
+        resizeHandles={l.resizeHandles ?? resize.handles}
+        resizeHandle={resize.handleComponent as ResizeHandle | undefined}
         constraints={constraints}
+        layoutItem={l}
         layout={layout}
       >
-        <div />
+        {child}
       </GridItem>
     );
   };
 
-  // ============================================================================
-  // Render
-  // ============================================================================
-
-  // Stable ref callback: an inline arrow would be re-invoked (null -> node) on
-  // every render, which during a touch drag would momentarily null the grid ref
-  // on each move. Keyed on innerRef so it stays stable across the hot path.
+  // A stable ref callback: an inline arrow would null the grid ref on every
+  // render, which during a touch drag would happen on each move.
   const setGridRef = useCallback(
     (node: HTMLDivElement | null) => {
       gridContainerRef.current = node;
-      if (typeof innerRef === "function") {
-        innerRef(node);
-      } else if (innerRef && "current" in innerRef) {
-        (innerRef as MutableRefObject<HTMLDivElement | null>).current = node;
-      }
+      if (typeof innerRef === "function") innerRef(node);
+      else if (innerRef) innerRef.current = node;
     },
     [innerRef]
   );
 
-  const mergedClassName = clsx(layoutClassName, className);
-  const mergedStyle: CSSProperties = {
-    height: containerHeight,
-    ...style
-  };
-
-  const grid = (
+  return (
     <div
       ref={setGridRef}
-      className={mergedClassName}
-      style={mergedStyle}
+      className={cx(layoutClassName, className)}
+      style={{ height: autoSize ? containerHeight : undefined, ...style }}
       onDrop={isDroppable ? handleDrop : undefined}
       onDragLeave={isDroppable ? handleDragLeave : undefined}
       onDragEnter={isDroppable ? handleDragEnter : undefined}
       onDragOver={isDroppable ? handleDragOver : undefined}
     >
-      {React.Children.map(children, child => {
-        if (!React.isValidElement(child)) return null;
-        return processGridItem(child);
-      })}
+      {React.Children.map(children, child =>
+        React.isValidElement(child) ? processGridItem(child) : null
+      )}
       {isDroppable && droppingDOMNode && processGridItem(droppingDOMNode, true)}
-      {renderPlaceholder()}
+      {activeDrag && (
+        <GridItem
+          {...geometry}
+          i={activeDrag.i}
+          x={activeDrag.x}
+          y={activeDrag.y}
+          w={activeDrag.w}
+          h={activeDrag.h}
+          className={cx(
+            "react-grid-placeholder",
+            resizing && "placeholder-resizing"
+          )}
+          isDraggable={false}
+          isResizable={false}
+          isBounded={false}
+          cssTransforms={useCSSTransforms}
+          transformScale={transformScale}
+          positionStrategy={positionStrategy}
+          constraints={constraints}
+          layout={layout}
+        >
+          <div />
+        </GridItem>
+      )}
     </div>
   );
-  // A modern grid nested in a legacy grid's item is not legacy.
-  return legacyEntry ? (
-    <LegacyEntryContext.Provider value={false}>
-      {grid}
-    </LegacyEntryContext.Provider>
-  ) : (
-    grid
-  );
 }
 
-/**
- * The caller's layout behind each validated copy. Revalidating for new bounds
- * makes a new array; prop sync compares the authored layout, so a bounds change
- * alone does not read as a new layout prop and reset the grid's edits.
- */
-const authoredLayouts = new WeakMap<Layout, Layout>();
-const authoredLayout = (layout: Layout): Layout =>
-  authoredLayouts.get(layout) ?? layout;
-
-/**
- * Re-bound the grid's own layout for new bounds. Positions and sizes come from
- * state (the user's edits); min/max constraints come from where the item was
- * authored, the props layout just validated for these bounds or else the
- * child's data-grid, so a larger grid restores constraints a smaller one
- * clamped.
- */
-function reboundLayout(
-  state: Layout,
-  props: Layout,
-  children: React.ReactNode,
-  cols: number,
-  maxRows: number
-): Layout {
-  const dataGrid = new Map<string, Partial<LayoutItem>>();
-  React.Children.forEach(children, child => {
-    if (!React.isValidElement(child) || child.key === null) return;
-    const authored = (child.props as { "data-grid"?: Partial<LayoutItem> })[
-      "data-grid"
-    ];
-    if (authored) dataGrid.set(String(child.key), authored);
-  });
-  const merged = state.map(item => {
-    const authored = getLayoutItem(props, item.i) ?? dataGrid.get(item.i);
-    if (!authored) return item;
-    return {
-      ...item,
-      minW: authored.minW,
-      maxW: authored.maxW,
-      minH: authored.minH,
-      maxH: authored.maxH
-    };
-  });
-  // A bounds change clamps the grid's own state, not the caller's input:
-  // the wrapper already warned for the props layout at these bounds.
-  return boundLayoutInput(merged, { cols, maxRows }, false);
-}
-
-/** Public intake. Responsive rendering uses the resolved entry below. */
-function UntrustedGridLayout(props: GridLayoutProps): ReactElement {
+/** Public intake: bounds the layout prop, then renders the grid. */
+function GridLayout(props: GridLayoutProps): ReactElement {
   const cols = props.gridConfig?.cols ?? defaultGridConfig.cols;
   const maxRows = props.gridConfig?.maxRows ?? defaultGridConfig.maxRows;
   const warnScope = useWarningScope();
@@ -1582,10 +937,9 @@ function UntrustedGridLayout(props: GridLayoutProps): ReactElement {
     if (validated !== authored) authoredLayouts.set(validated, authored);
     return validated;
   }, [props.layout, cols, maxRows, warnScope]);
-  return <GridLayout {...props} layout={layout} warnScope={warnScope} />;
+  return <GridLayoutCore {...props} layout={layout} warnScope={warnScope} />;
 }
-// Keep the 2.x name for DevTools, WidthProvider labels and name selectors.
-UntrustedGridLayout.displayName = "GridLayout";
+GridLayout.displayName = "GridLayout";
 
-export { UntrustedGridLayout as GridLayout, GridLayout as ResolvedGridLayout };
-export default UntrustedGridLayout;
+export { GridLayout, GridLayoutCore };
+export default GridLayout;
