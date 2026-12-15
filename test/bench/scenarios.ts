@@ -309,9 +309,10 @@ function wrapHeavy(size: number): Counts {
     output = horizontalCompactor.compact(input, cols);
   });
   expect(output).toHaveLength(size);
-  // Every wrap re-runs moveTowardOrigin; a few per item means no wrap work.
+  // Every wrap re-runs moveTowardOrigin; lane jump-ahead skips redundant rows,
+  // but a wrap-heavy fixture still exceeds one call per item.
   expect(counts["core/compaction/classic.ts:moveTowardOrigin"]).toBeGreaterThan(
-    10 * size
+    size
   );
   return counts;
 }
