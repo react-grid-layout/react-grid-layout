@@ -10,6 +10,7 @@ import { devWarn, isDevelopment } from "./dev.js";
 /** Absolute bound for rows and vertical dimensions supplied by a layout. */
 export const MAX_GRID_ROWS = 10_000;
 
+/** +Infinity is `upper`, other non-numbers are `lower`. */
 function bounded(value: number, lower: number, upper: number): number {
   if (value === Infinity) return upper;
   if (typeof value !== "number" || !Number.isFinite(value)) return lower;
@@ -17,9 +18,8 @@ function bounded(value: number, lower: number, upper: number): number {
 }
 
 /**
- * A size: positive and finite. Zero, negative and non-finite sizes use 1 (they
- * break layout math); a positive fraction such as 0.5 is kept, as in 2.x
- * before intake bounds. +Infinity uses the upper bound.
+ * Zero, negative and non-finite sizes use 1 (they break layout math); a
+ * positive fraction such as 0.5 is kept, as in 2.x before intake bounds.
  */
 function size(value: number, upper: number): number {
   if (value === Infinity) return upper;
@@ -28,10 +28,7 @@ function size(value: number, upper: number): number {
   return Math.min(value, upper);
 }
 
-/**
- * A minimum size: any finite value up to the upper bound, so `minW: 0` (no
- * minimum) is kept. Non-finite values use 1; +Infinity uses the upper bound.
- */
+/** Any finite value up to `upper`, so `minW: 0` (no minimum) is kept. */
 function minimum(value: number, upper: number): number {
   if (value === Infinity) return upper;
   if (typeof value !== "number" || !Number.isFinite(value)) return 1;
@@ -39,53 +36,28 @@ function minimum(value: number, upper: number): number {
 }
 
 /**
- * A maximum size: raised to its minimum (or kept as is with no minimum), and
- * always positive, so a resize clamped to it never reaches a zero or negative
- * size even when the minimum is 0 or less. A positive fraction is kept.
+ * Raise a maximum to its minimum, and keep it positive so a resize clamped to
+ * it never reaches a zero or negative size. A maximum above the grid is kept,
+ * so `maxW: Infinity` survives and a later, larger `cols` is not capped.
  */
 function maximum(value: number, min: number | undefined): number {
-  const raised = atLeast(value, min ?? 0);
+  const lower = min ?? 0;
+  const raised =
+    typeof value !== "number" || Number.isNaN(value) || value < lower
+      ? lower
+      : value;
   return raised > 0 ? raised : Math.max(1, min ?? 1);
 }
 
 /**
- * Raise a maximum to its minimum. A maximum above the grid is harmless (the
- * item size is bounded separately) and is kept, so `maxW: Infinity` survives
- * and a later, larger `cols` is not capped by the one in effect at intake.
- */
-function atLeast(value: number, lower: number): number {
-  if (typeof value !== "number" || Number.isNaN(value) || value < lower)
-    return lower;
-  return value;
-}
-
-/**
- * Normalize untrusted layout geometry without mutating the input.
- *
- * Without cols (a breakpoint with no configured columns) only y, h, minH and
- * maxH are bounded; x, w, minW and maxW pass unchanged.
- *
- * With a positive finite column count, w is positive and at most cols, minW is
- * at most cols, x is in [0, cols-w], h is positive and at most rowLimit, and
- * minH is at most rowLimit. Zero or negative w/h use 1; positive fractions
- * below 1 and minimums of 0 or less are kept (a floor of 1 is a 3.0 change).
- * maxW/maxH are only raised to
- * their minimum (or 1); larger values, including Infinity, pass unchanged. rowLimit is
- * MAX_GRID_ROWS (10,000), reduced by a smaller finite maxRows, with a floor
- * of 1. Finite y is in [0, rowLimit]. y: Infinity retains the supported
- * "place at bottom" sentinel for correctBounds/compaction to resolve.
- * Fractions are preserved. NaN/-Infinity (and nonnumeric runtime values) use
- * the lower bound; +Infinity uses the upper bound except for the y sentinel.
- * Optional size constraints stay absent; a present maximum is raised to a
- * present minimum if necessary, so constraints cannot restore oversized items.
- *
- * Unchanged layouts are returned as-is. Changed layouts contain new items. A
- * changed x, y, w or h emits one RGL_W002 console.warn per call in
- * development; bounding only minW/maxW/minH/maxH is silent, because responsive
- * generation keeps minW and can hand a narrow breakpoint a minimum above its
- * cols. Duplicate ids are kept as they are and emit one RGL_W007 warning per
- * call in development. These are intake bounds, not a cap on the final
- * bottom: collision resolution can stack items below them.
+ * Bound untrusted layout geometry without mutating the input; an unchanged
+ * layout is returned as-is. w is in (0, cols], x in [0, cols-w], h in
+ * (0, rows] and finite y in [0, rows], where rows is MAX_GRID_ROWS or a smaller
+ * maxRows. Positive fractions are kept, other bad sizes become 1, and
+ * `y: Infinity` stays as "place at bottom". Without `cols`, only y, h, minH and
+ * maxH are bounded. Clamped x/y/w/h warns RGL_W002 and duplicate ids RGL_W007,
+ * in development; bounding min/max alone is silent. Intake bounds only:
+ * collision resolution can stack items below them.
  */
 export function validateLayoutInput(
   layout: Layout,
@@ -95,19 +67,15 @@ export function validateLayoutInput(
 }
 
 /**
- * validateLayoutInput with its warnings deduplicated per `warnScope` (a grid
- * or hook instance), so a component warns once rather than on every render or
- * dragover. `false` bounds silently, for state the grid produced itself.
- * Internal: not exported from any public entry point.
+ * validateLayoutInput with warnings deduplicated per `warnScope` (a grid or
+ * hook instance); `false` bounds silently, for state the grid produced itself.
+ * Internal.
  */
 export function boundLayoutInput(
   layout: Layout,
   { cols, maxRows = Infinity }: { cols: number | undefined; maxRows?: number },
   warnScope: object | null | false
 ): Layout {
-  // Without configured cols (a saved breakpoint key), only the row fields can
-  // be bounded; x, w, minW and maxW pass unchanged until GridLayout renders
-  // them with real cols.
   const hasCols = cols !== undefined;
   const widthLimit = hasCols && Number.isFinite(cols) ? Math.max(1, cols) : 1;
   const rowLimit = Number.isFinite(maxRows)
@@ -140,24 +108,17 @@ export function boundLayoutInput(
     const minH =
       item.minH === undefined ? undefined : minimum(item.minH, rowLimit);
     const maxH = item.maxH === undefined ? undefined : maximum(item.maxH, minH);
+    const moved = x !== item.x || y !== item.y || w !== item.w || h !== item.h;
     if (
-      x === item.x &&
-      y === item.y &&
-      w === item.w &&
-      h === item.h &&
+      !moved &&
       minW === item.minW &&
       maxW === item.maxW &&
       minH === item.minH &&
       maxH === item.maxH
     )
       continue;
-    if (x !== item.x || y !== item.y || w !== item.w || h !== item.h)
-      geometryClamped = true;
-    if (!output) {
-      output = new Array(layout.length);
-      for (let copy = 0; copy < layout.length; copy++)
-        output[copy] = layout[copy]!;
-    }
+    geometryClamped ||= moved;
+    output ??= Array.from(layout);
     const normalized: LayoutItem = { ...item, x, y, w, h };
     if (minW !== undefined) normalized.minW = minW;
     if (maxW !== undefined) normalized.maxW = maxW;

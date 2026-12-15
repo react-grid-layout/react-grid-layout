@@ -1,8 +1,5 @@
 /**
- * Pluggable layout constraints for react-grid-layout v2
- *
- * Constraints control position and size limits during drag/resize operations.
- * They are composable, tree-shakeable, and can be applied at grid or item level.
+ * Composable position and size limits for drag/resize, at grid or item level.
  */
 
 import type {
@@ -14,226 +11,102 @@ import type {
 import { clamp } from "./geometry/rect.js";
 import { calcGridColWidth } from "./calculate.js";
 
-// ============================================================================
-// Built-in Constraints
-// ============================================================================
+function clampPosition(
+  item: LayoutItem,
+  x: number,
+  y: number,
+  cols: number,
+  rows: number
+): { x: number; y: number } {
+  return {
+    x: clamp(x, 0, Math.max(0, cols - item.w)),
+    y: clamp(y, 0, Math.max(0, rows - item.h))
+  };
+}
 
-/**
- * Grid boundary constraint.
- *
- * Ensures items stay within the grid bounds (0 to cols-w for x, 0 to maxRows-h for y).
- * This is the default position constraint.
- */
+/** A west or north resize grows toward 0, so the far edge is the limit there. */
+function clampSize(
+  item: LayoutItem,
+  w: number,
+  h: number,
+  handle: ResizeHandleAxis,
+  cols: number,
+  rows: number
+): { w: number; h: number } {
+  const maxW = handle.includes("w") ? item.x + item.w : cols - item.x;
+  const maxH = handle.includes("n") ? item.y + item.h : rows - item.y;
+  return {
+    w: clamp(w, 1, Math.max(1, maxW)),
+    h: clamp(h, 1, Math.max(1, maxH))
+  };
+}
+
+/** Rows that fit the container; maxRows for auto-height grids. */
+function visibleRows({
+  maxRows,
+  containerHeight,
+  rowHeight,
+  margin
+}: ConstraintContext): number {
+  return containerHeight > 0
+    ? Math.floor((containerHeight + margin[1]) / (rowHeight + margin[1]))
+    : maxRows;
+}
+
+/** Keep items within the grid. The default position constraint. */
 export const gridBounds: LayoutConstraint = {
   name: "gridBounds",
-
-  constrainPosition(
-    item: LayoutItem,
-    x: number,
-    y: number,
-    { cols, maxRows }: ConstraintContext
-  ): { x: number; y: number } {
-    return {
-      x: clamp(x, 0, Math.max(0, cols - item.w)),
-      y: clamp(y, 0, Math.max(0, maxRows - item.h))
-    };
-  },
-
-  constrainSize(
-    item: LayoutItem,
-    w: number,
-    h: number,
-    handle: ResizeHandleAxis,
-    { cols, maxRows }: ConstraintContext
-  ): { w: number; h: number } {
-    // For west-side resizes (w, nw, sw), max width is limited by the right edge position
-    // because the item expands leftward (x decreases as w increases)
-    const maxW =
-      handle === "w" || handle === "nw" || handle === "sw"
-        ? item.x + item.w // right edge = x + w, can expand left to x=0
-        : cols - item.x; // can expand right to cols
-
-    // For north-side resizes (n, nw, ne), max height is limited by the bottom edge position
-    // because the item expands upward (y decreases as h increases)
-    const maxH =
-      handle === "n" || handle === "nw" || handle === "ne"
-        ? item.y + item.h // bottom edge = y + h, can expand up to y=0
-        : maxRows - item.y; // can expand down to maxRows
-
-    return {
-      w: clamp(w, 1, Math.max(1, maxW)),
-      h: clamp(h, 1, Math.max(1, maxH))
-    };
-  }
+  constrainPosition: (item, x, y, { cols, maxRows }) =>
+    clampPosition(item, x, y, cols, maxRows),
+  constrainSize: (item, w, h, handle, { cols, maxRows }) =>
+    clampSize(item, w, h, handle, cols, maxRows)
 };
 
-/**
- * Min/max size constraint.
- *
- * Enforces per-item minW/maxW/minH/maxH properties.
- * This is applied by default after gridBounds.
- */
+/** Enforce per-item minW/maxW/minH/maxH. Applied by default. */
 export const minMaxSize: LayoutConstraint = {
   name: "minMaxSize",
-
-  constrainSize(
-    item: LayoutItem,
-    w: number,
-    h: number
-  ): { w: number; h: number } {
-    return {
-      w: clamp(w, item.minW ?? 1, item.maxW ?? Infinity),
-      h: clamp(h, item.minH ?? 1, item.maxH ?? Infinity)
-    };
-  }
+  constrainSize: (item, w, h) => ({
+    w: clamp(w, item.minW ?? 1, item.maxW ?? Infinity),
+    h: clamp(h, item.minH ?? 1, item.maxH ?? Infinity)
+  })
 };
 
 /**
- * Container bounds constraint.
- *
- * Constrains items to stay within the visible container.
- * Use this as a replacement for the legacy `isBounded` prop.
- *
- * Unlike gridBounds which uses maxRows (which may be Infinity),
- * this constraint calculates visible rows from the actual container height.
- * Falls back to maxRows if containerHeight is 0 (auto-height grids).
+ * Keep items within the visible container (replaces the legacy `isBounded`).
+ * Unlike gridBounds, rows come from the container height, not maxRows.
  */
 export const containerBounds: LayoutConstraint = {
   name: "containerBounds",
-
-  constrainPosition(
-    item: LayoutItem,
-    x: number,
-    y: number,
-    { cols, maxRows, containerHeight, rowHeight, margin }: ConstraintContext
-  ): { x: number; y: number } {
-    // Calculate visible rows from container height
-    // Formula: containerHeight = rows * rowHeight + (rows - 1) * margin
-    // Solving: rows = (containerHeight + margin) / (rowHeight + margin)
-    const visibleRows =
-      containerHeight > 0
-        ? Math.floor((containerHeight + margin[1]) / (rowHeight + margin[1]))
-        : maxRows;
-
-    return {
-      x: clamp(x, 0, Math.max(0, cols - item.w)),
-      y: clamp(y, 0, Math.max(0, visibleRows - item.h))
-    };
-  },
-
-  constrainSize(
-    item: LayoutItem,
-    w: number,
-    h: number,
-    handle: ResizeHandleAxis,
-    { cols, maxRows, containerHeight, rowHeight, margin }: ConstraintContext
-  ): { w: number; h: number } {
-    // Same visible-rows calculation as constrainPosition, so a resize cannot
-    // push the item past the visible container even when maxRows is Infinity.
-    const visibleRows =
-      containerHeight > 0
-        ? Math.floor((containerHeight + margin[1]) / (rowHeight + margin[1]))
-        : maxRows;
-
-    // For west-side resizes the item expands leftward; the right edge is fixed.
-    const maxW =
-      handle === "w" || handle === "nw" || handle === "sw"
-        ? item.x + item.w
-        : cols - item.x;
-
-    // For north-side resizes the item expands upward; the bottom edge is fixed.
-    const maxH =
-      handle === "n" || handle === "nw" || handle === "ne"
-        ? item.y + item.h
-        : visibleRows - item.y;
-
-    return {
-      w: clamp(w, 1, Math.max(1, maxW)),
-      h: clamp(h, 1, Math.max(1, maxH))
-    };
-  }
+  constrainPosition: (item, x, y, context) =>
+    clampPosition(item, x, y, context.cols, visibleRows(context)),
+  constrainSize: (item, w, h, handle, context) =>
+    clampSize(item, w, h, handle, context.cols, visibleRows(context))
 };
 
-/**
- * Bounded X constraint.
- *
- * Only constrains horizontal position (x-axis).
- * Items can move freely in the vertical direction.
- */
+/** Constrain x only. */
 export const boundedX: LayoutConstraint = {
   name: "boundedX",
-
-  constrainPosition(
-    item: LayoutItem,
-    x: number,
-    y: number,
-    { cols }: ConstraintContext
-  ): { x: number; y: number } {
-    return {
-      x: clamp(x, 0, Math.max(0, cols - item.w)),
-      y
-    };
-  }
+  constrainPosition: (item, x, y, { cols }) => ({
+    x: clamp(x, 0, Math.max(0, cols - item.w)),
+    y
+  })
 };
 
-/**
- * Bounded Y constraint.
- *
- * Only constrains vertical position (y-axis).
- * Items can move freely in the horizontal direction.
- */
+/** Constrain y only. */
 export const boundedY: LayoutConstraint = {
   name: "boundedY",
-
-  constrainPosition(
-    item: LayoutItem,
-    x: number,
-    y: number,
-    { maxRows }: ConstraintContext
-  ): { x: number; y: number } {
-    return {
-      x,
-      y: clamp(y, 0, Math.max(0, maxRows - item.h))
-    };
-  }
+  constrainPosition: (item, x, y, { maxRows }) => ({
+    x,
+    y: clamp(y, 0, Math.max(0, maxRows - item.h))
+  })
 };
 
-// ============================================================================
-// Constraint Factories
-// ============================================================================
-
-/**
- * Create an aspect ratio constraint.
- *
- * Maintains a fixed width-to-height ratio **in pixels** during resize operations.
- * Accounts for the different pixel sizes of grid columns vs rows.
- *
- * @param ratio - Width-to-height ratio (e.g., 16/9 for widescreen, 1 for square)
- * @returns A constraint that enforces the aspect ratio
- *
- * @example
- * ```typescript
- * // 16:9 aspect ratio (actual pixel proportions)
- * const layout = [
- *   { i: 'video', x: 0, y: 0, w: 4, h: 2, constraints: [aspectRatio(16/9)] }
- * ];
- *
- * // Square items (in pixels, not grid units)
- * <GridLayout constraints={[gridBounds, minMaxSize, aspectRatio(1)]} />
- * ```
- */
+/** Keep a width-to-height ratio in pixels (e.g. 16 / 9) during resize. */
 export function aspectRatio(ratio: number): LayoutConstraint {
   return {
     name: `aspectRatio(${ratio})`,
-
-    constrainSize(
-      _item: LayoutItem,
-      w: number,
-      _h: number,
-      _handle: ResizeHandleAxis,
-      context: ConstraintContext
-    ): { w: number; h: number } {
-      const { cols, containerWidth, rowHeight, margin } = context;
+    constrainSize(_item, w, _h, _handle, context) {
+      const { cols, containerWidth, rowHeight, margin, maxRows } = context;
       // Preserve the existing omission of container padding (C-B12).
       // RGL-20 will make aspect-ratio sizing account for padding.
       const colWidth = calcGridColWidth({
@@ -242,161 +115,63 @@ export function aspectRatio(ratio: number): LayoutConstraint {
         rowHeight,
         margin,
         containerPadding: [0, 0],
-        maxRows: context.maxRows
+        maxRows
       });
-
-      // Calculate pixel width of the item
-      // pixelWidth = colWidth * w + margin[0] * (w - 1)
-      const pixelWidth = colWidth * w + margin[0] * Math.max(0, w - 1);
-
-      // Calculate required pixel height for aspect ratio
-      const pixelHeight = pixelWidth / ratio;
-
-      // Convert pixel height back to grid units
-      // pixelHeight = rowHeight * h + margin[1] * (h - 1)
-      // Solving for h:
-      // pixelHeight = h * (rowHeight + margin[1]) - margin[1]
-      // h = (pixelHeight + margin[1]) / (rowHeight + margin[1])
+      const pixelHeight =
+        (colWidth * w + margin[0] * Math.max(0, w - 1)) / ratio;
       const h = Math.max(
         1,
         Math.round((pixelHeight + margin[1]) / (rowHeight + margin[1]))
       );
-
       return { w, h };
     }
   };
 }
 
-/**
- * Create a snap-to-grid constraint.
- *
- * Snaps positions to multiples of the specified step values.
- * Useful for aligning items to a coarser grid.
- *
- * @param stepX - Horizontal snap step in grid units
- * @param stepY - Vertical snap step in grid units (defaults to stepX)
- * @returns A constraint that snaps positions to the grid
- *
- * @example
- * ```typescript
- * // Snap to every 2 grid units
- * <GridLayout constraints={[snapToGrid(2), gridBounds]} />
- *
- * // Different horizontal and vertical snap
- * <GridLayout constraints={[snapToGrid(2, 3), gridBounds]} />
- * ```
- */
+/** Snap positions to multiples of `stepX` and `stepY` grid units. */
 export function snapToGrid(
   stepX: number,
   stepY: number = stepX
 ): LayoutConstraint {
-  // Validate step values to prevent division by zero or invalid snapping
   if (stepX <= 0 || stepY <= 0) {
     throw new Error(
       `snapToGrid: step values must be positive (got stepX=${stepX}, stepY=${stepY})`
     );
   }
-
   return {
     name: `snapToGrid(${stepX}, ${stepY})`,
-
-    constrainPosition(
-      _item: LayoutItem,
-      x: number,
-      y: number
-    ): { x: number; y: number } {
-      return {
-        x: Math.round(x / stepX) * stepX,
-        y: Math.round(y / stepY) * stepY
-      };
-    }
+    constrainPosition: (_item, x, y) => ({
+      x: Math.round(x / stepX) * stepX,
+      y: Math.round(y / stepY) * stepY
+    })
   };
 }
 
-/**
- * Create a minimum size constraint.
- *
- * Sets minimum width and height for all items using this constraint.
- * Useful for grid-wide minimums without setting minW/minH on each item.
- *
- * @param minW - Minimum width in grid units
- * @param minH - Minimum height in grid units
- * @returns A constraint that enforces minimum size
- */
+/** Grid-wide minimum size. */
 export function minSize(minW: number, minH: number): LayoutConstraint {
   return {
     name: `minSize(${minW}, ${minH})`,
-
-    constrainSize(
-      _item: LayoutItem,
-      w: number,
-      h: number
-    ): { w: number; h: number } {
-      return {
-        w: Math.max(minW, w),
-        h: Math.max(minH, h)
-      };
-    }
+    constrainSize: (_item, w, h) => ({
+      w: Math.max(minW, w),
+      h: Math.max(minH, h)
+    })
   };
 }
 
-/**
- * Create a maximum size constraint.
- *
- * Sets maximum width and height for all items using this constraint.
- * Useful for grid-wide maximums without setting maxW/maxH on each item.
- *
- * @param maxW - Maximum width in grid units
- * @param maxH - Maximum height in grid units
- * @returns A constraint that enforces maximum size
- */
+/** Grid-wide maximum size. */
 export function maxSize(maxW: number, maxH: number): LayoutConstraint {
   return {
     name: `maxSize(${maxW}, ${maxH})`,
-
-    constrainSize(
-      _item: LayoutItem,
-      w: number,
-      h: number
-    ): { w: number; h: number } {
-      return {
-        w: Math.min(maxW, w),
-        h: Math.min(maxH, h)
-      };
-    }
+    constrainSize: (_item, w, h) => ({
+      w: Math.min(maxW, w),
+      h: Math.min(maxH, h)
+    })
   };
 }
 
-// ============================================================================
-// Default Constraints
-// ============================================================================
-
-/**
- * Default constraints applied when none are specified.
- *
- * Includes:
- * - gridBounds: Keep items within the grid
- * - minMaxSize: Respect per-item min/max constraints
- */
 export const defaultConstraints: LayoutConstraint[] = [gridBounds, minMaxSize];
 
-// ============================================================================
-// Constraint Application Functions
-// ============================================================================
-
-/**
- * Apply position constraints to a proposed position.
- *
- * Constraints are applied in array order, allowing composition.
- * Grid-level constraints are applied first, then per-item constraints.
- *
- * @param constraints - Array of constraints to apply
- * @param item - The layout item being positioned
- * @param x - Proposed x position
- * @param y - Proposed y position
- * @param context - Grid context (cols, maxRows, etc.)
- * @returns Constrained position
- */
+/** Apply grid-level constraints in order, then the item's own. */
 export function applyPositionConstraints(
   constraints: LayoutConstraint[],
   item: LayoutItem,
@@ -405,17 +180,8 @@ export function applyPositionConstraints(
   context: ConstraintContext
 ): { x: number; y: number } {
   let result = { x, y };
-
-  // Apply grid-level constraints
-  for (const constraint of constraints) {
-    if (constraint.constrainPosition) {
-      result = constraint.constrainPosition(item, result.x, result.y, context);
-    }
-  }
-
-  // Apply per-item constraints
-  if (item.constraints) {
-    for (const constraint of item.constraints) {
+  for (const list of [constraints, item.constraints ?? []]) {
+    for (const constraint of list) {
       if (constraint.constrainPosition) {
         result = constraint.constrainPosition(
           item,
@@ -426,24 +192,10 @@ export function applyPositionConstraints(
       }
     }
   }
-
   return result;
 }
 
-/**
- * Apply size constraints to a proposed size.
- *
- * Constraints are applied in array order, allowing composition.
- * Grid-level constraints are applied first, then per-item constraints.
- *
- * @param constraints - Array of constraints to apply
- * @param item - The layout item being resized
- * @param w - Proposed width
- * @param h - Proposed height
- * @param handle - Which resize handle is being used
- * @param context - Grid context (cols, maxRows, etc.)
- * @returns Constrained size
- */
+/** Apply grid-level constraints in order, then the item's own. */
 export function applySizeConstraints(
   constraints: LayoutConstraint[],
   item: LayoutItem,
@@ -453,23 +205,8 @@ export function applySizeConstraints(
   context: ConstraintContext
 ): { w: number; h: number } {
   let result = { w, h };
-
-  // Apply grid-level constraints
-  for (const constraint of constraints) {
-    if (constraint.constrainSize) {
-      result = constraint.constrainSize(
-        item,
-        result.w,
-        result.h,
-        handle,
-        context
-      );
-    }
-  }
-
-  // Apply per-item constraints
-  if (item.constraints) {
-    for (const constraint of item.constraints) {
+  for (const list of [constraints, item.constraints ?? []]) {
+    for (const constraint of list) {
       if (constraint.constrainSize) {
         result = constraint.constrainSize(
           item,
@@ -481,6 +218,5 @@ export function applySizeConstraints(
       }
     }
   }
-
   return result;
 }
