@@ -1,28 +1,24 @@
 import type { CompactType, Layout, LayoutItem } from "../types.js";
-import { getFirstCollision } from "../collision.js";
 import { cloneLayout } from "../layout.js";
 import { DragCollisionIndex } from "./dragCollisionIndex.js";
 
 function shallowEqual(a: LayoutItem, b: LayoutItem): boolean {
-  const keys = Object.keys(a);
-  if (keys.length !== Object.keys(b).length) return false;
-  for (let i = 0; i < keys.length; i++) {
-    const key = keys[i] as keyof LayoutItem;
-    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
-    if (!Object.is(a[key], b[key])) return false;
-  }
-  return true;
+  const keys = Object.keys(a) as (keyof LayoutItem)[];
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every(
+      key =>
+        Object.prototype.hasOwnProperty.call(b, key) &&
+        Object.is(a[key], b[key])
+    )
+  );
 }
 
 /**
- * Run a drag move on copies so neither `layout` nor `l` is written.
- *
- * The resolver below works by writing positions into the items it is given.
- * Here it gets a shallow copy of every item (one copy per distinct reference,
- * so a repeated reference stays repeated). `l` is found by reference, then by
- * id, so a detached copy of a layout item moves that item (C-B16). Copies the
- * move left equal to their original are swapped back, so untouched items keep
- * their identity, and a move that changed nothing returns `layout` itself.
+ * Run a drag move without writing `layout` or `l`. Items are copied on first
+ * write, so untouched items keep their identity, and a rejected move that
+ * changed nothing returns `layout` itself. A detached copy of a layout item
+ * stands for that item, matched by id (C-B16).
  */
 export function moveWithoutMutation(
   compactType: CompactType,
@@ -34,40 +30,19 @@ export function moveWithoutMutation(
   preventCollision: boolean | undefined,
   allowOverlap?: boolean
 ): LayoutItem[] {
-  // A detached copy of a layout item stands for that item, and the layout
-  // entry, not the copy, supplies its fields, early returns included. An item
-  // with no entry moves on its own.
   const entry = layout.includes(l)
     ? l
     : (layout.find(item => item !== undefined && item.i === l.i) ?? l);
 
-  // Early returns write nothing, so they need no copies.
   if (entry.static && entry.isDraggable !== true) return [...layout];
   if (entry.y === y && entry.x === x) return [...layout];
 
-  const working: LayoutItem[] = new Array(layout.length);
-  const copies = new Map<LayoutItem, LayoutItem>();
+  // slice() keeps holes and repeated references.
+  const working = layout.slice();
   const originals = new Map<LayoutItem, LayoutItem>();
-  for (let i = 0; i < layout.length; i++) {
-    if (!(i in layout)) continue;
-    const item = layout[i];
-    if (item === undefined) {
-      working[i] = item as unknown as LayoutItem;
-      continue;
-    }
-    let copy = copies.get(item);
-    if (copy === undefined) {
-      copy = { ...item };
-      copies.set(item, copy);
-      originals.set(copy, item);
-    }
-    working[i] = copy;
-  }
-  const target = copies.get(entry) ?? { ...l };
-
-  const result = new DragResolver(compactType).move(
+  const result = new DragResolver(compactType, originals).move(
     working,
-    target,
+    entry,
     x,
     y,
     isUserAction,
@@ -75,31 +50,33 @@ export function moveWithoutMutation(
     allowOverlap
   ) as LayoutItem[];
 
-  // Every path of move() returns an array this call owns, so swap in place.
   let unchanged = result === working;
   for (let i = 0; i < result.length; i++) {
-    const item = result[i];
-    if (item === undefined) continue;
-    const original = originals.get(item);
-    if (original !== undefined && shallowEqual(item, original)) {
-      result[i] = original;
-    } else {
-      unchanged = false;
-    }
+    const original = originals.get(result[i]!);
+    if (original === undefined) continue;
+    if (shallowEqual(result[i]!, original)) result[i] = original;
+    else unchanged = false;
   }
   return unchanged ? (layout as LayoutItem[]) : result;
 }
 
+type Outcome = "moved" | "rejected" | "overlapped";
+
 /**
- * Shared only by the recursive steps of one public movement call. It writes
- * positions into the items it is given: copies from moveWithoutMutation, or
- * the caller's live items from the public moveElement.
+ * One instance per public movement call. Every recursive step writes into the
+ * same layout array. Without `originals` it writes into the caller's items (the
+ * 2.x `moveElement` contract); with it, into private copies it records there.
  */
 export class DragResolver {
   private collisions: DragCollisionIndex | undefined;
+  private readonly copies = new Map<LayoutItem, LayoutItem>();
 
-  constructor(private readonly compactType: CompactType) {}
+  constructor(
+    private readonly compactType: CompactType,
+    private readonly originals?: Map<LayoutItem, LayoutItem>
+  ) {}
 
+  /** Returns `layout` itself when `preventCollision` rejects the move. */
   move(
     layout: Layout,
     l: LayoutItem,
@@ -109,73 +86,17 @@ export class DragResolver {
     preventCollision: boolean | undefined,
     allowOverlap?: boolean
   ): Layout {
-    // Static items can't be moved unless explicitly draggable
-    if (l.static && l.isDraggable !== true) {
-      return [...layout];
-    }
-
-    // Short-circuit if position unchanged
-    if (l.y === y && l.x === x) {
-      return [...layout];
-    }
-
-    const oldX = l.x;
-    const oldY = l.y;
-
-    // Update position (a copy from moveWithoutMutation, or the live item from
-    // the public moveElement)
-    if (typeof x === "number") l.x = x;
-    if (typeof y === "number") l.y = y;
-    l.moved = true;
-
-    const { compactType } = this;
-    if (this.collisions === undefined) {
-      this.collisions = new DragCollisionIndex(layout, compactType);
-    } else {
-      this.collisions.update(l);
-    }
-    const movingUp =
-      compactType === "vertical" && typeof y === "number"
-        ? oldY >= y
-        : compactType === "horizontal" && typeof x === "number"
-          ? oldX >= x
-          : false;
-    const collisions = this.collisions.getCollisions(l, movingUp);
-    const hasCollisions = collisions.length > 0;
-
-    // Handle overlap mode - just clone and return
-    if (hasCollisions && allowOverlap) {
-      return cloneLayout(layout);
-    }
-
-    // Handle prevent collision mode - revert position
-    // Return same reference to signal no change occurred
-    if (hasCollisions && preventCollision) {
-      l.x = oldX;
-      l.y = oldY;
-      l.moved = false;
-      this.collisions.update(l);
-      return layout;
-    }
-
-    // Resolve collisions by moving other items
-    let resultLayout: Layout = [...layout];
-    for (let i = 0; i < collisions.length; i++) {
-      const collision = collisions[i];
-      if (collision === undefined) continue;
-
-      // Skip already-moved items to prevent infinite loops
-      if (collision.moved) continue;
-
-      // Static items can't be moved - move the dragged item instead
-      if (collision.static) {
-        resultLayout = this.moveAway(resultLayout, collision, l, isUserAction);
-      } else {
-        resultLayout = this.moveAway(resultLayout, l, collision, isUserAction);
-      }
-    }
-
-    return resultLayout;
+    const outcome = this.step(
+      layout,
+      l,
+      x,
+      y,
+      isUserAction,
+      preventCollision,
+      allowOverlap
+    );
+    if (outcome === "rejected") return layout;
+    return outcome === "overlapped" ? cloneLayout(layout) : [...layout];
   }
 
   moveAway(
@@ -184,19 +105,114 @@ export class DragResolver {
     itemToMove: LayoutItem,
     isUserAction: boolean | undefined
   ): Layout {
+    const outcome = this.pushAway(
+      layout,
+      collidesWith,
+      itemToMove,
+      isUserAction
+    );
+    return outcome === "rejected" ? layout : [...layout];
+  }
+
+  private index(layout: Layout): DragCollisionIndex {
+    return (this.collisions ??= new DragCollisionIndex(
+      layout,
+      this.compactType
+    ));
+  }
+
+  private latest(item: LayoutItem): LayoutItem {
+    return this.copies.get(item) ?? item;
+  }
+
+  /** `item`, or the private copy that takes its writes. */
+  private writable(layout: Layout, item: LayoutItem): LayoutItem {
+    if (this.originals === undefined || this.originals.has(item)) return item;
+    let copy = this.copies.get(item);
+    if (copy !== undefined) return copy;
+    copy = { ...item };
+    this.copies.set(item, copy);
+    this.originals.set(copy, item);
+    const slots = layout as LayoutItem[];
+    if (this.collisions) this.collisions.replace(item, copy, slots);
+    else
+      for (let i = 0; i < slots.length; i++)
+        if (slots[i] === item) slots[i] = copy;
+    return copy;
+  }
+
+  private step(
+    layout: Layout,
+    item: LayoutItem,
+    x: number | undefined,
+    y: number | undefined,
+    isUserAction: boolean | undefined,
+    preventCollision: boolean | undefined,
+    allowOverlap?: boolean
+  ): Outcome {
+    let l = this.latest(item);
+    // Static items can't be moved unless explicitly draggable
+    if (l.static && l.isDraggable !== true) return "moved";
+    if (l.y === y && l.x === x) return "moved";
+
+    l = this.writable(layout, l);
+    const oldX = l.x;
+    const oldY = l.y;
+    if (typeof x === "number") l.x = x;
+    if (typeof y === "number") l.y = y;
+    l.moved = true;
+
+    const built = this.collisions !== undefined;
+    const index = this.index(layout);
+    if (built) index.update(l);
+
     const { compactType } = this;
-    // Wrap mode flows left-to-right, top-to-bottom like a paragraph. For
-    // collision resolution it behaves like horizontal compaction (items push
-    // right); the final wrap compactor re-flows to strict reading order (#2252).
+    const movingUp =
+      compactType === "vertical" && typeof y === "number"
+        ? oldY >= y
+        : compactType === "horizontal" && typeof x === "number"
+          ? oldX >= x
+          : false;
+    const collisions = index.getCollisions(l, movingUp);
+
+    if (collisions.length > 0 && allowOverlap) return "overlapped";
+    if (collisions.length > 0 && preventCollision) {
+      l.x = oldX;
+      l.y = oldY;
+      l.moved = false;
+      index.update(l);
+      return "rejected";
+    }
+
+    for (let i = 0; i < collisions.length; i++) {
+      const collision = this.latest(collisions[i]!);
+      // Skip already-moved items to prevent infinite loops
+      if (collision.moved) continue;
+      // Static items can't be moved - move the dragged item instead
+      if (collision.static) {
+        this.pushAway(layout, collision, l, isUserAction);
+      } else {
+        this.pushAway(layout, l, collision, isUserAction);
+      }
+    }
+    return "moved";
+  }
+
+  private pushAway(
+    layout: Layout,
+    collidesWith: LayoutItem,
+    itemToMove: LayoutItem,
+    isUserAction: boolean | undefined
+  ): Outcome {
+    const { compactType } = this;
+    // Wrap mode pushes right like horizontal; the wrap compactor then re-flows
+    // to strict reading order (#2252).
     const compactH = compactType === "horizontal" || compactType === "wrap";
     const compactV = compactType === "vertical";
     const preventCollision = collidesWith.static;
 
-    // Try to move up/left first (only on primary collision from user action)
+    // Only a user action tries to move up/left first, and only once.
     if (isUserAction) {
-      isUserAction = false; // Only try this once
-
-      // Create a fake item to test if there's room above/left
       const fakeItem: LayoutItem = {
         x: compactH ? Math.max(collidesWith.x - itemToMove.w, 0) : itemToMove.x,
         y: compactV ? Math.max(collidesWith.y - itemToMove.h, 0) : itemToMove.y,
@@ -204,57 +220,45 @@ export class DragResolver {
         h: itemToMove.h,
         i: "-1"
       };
+      const first = this.index(layout).firstCollision(fakeItem);
 
-      const firstCollision = getFirstCollision(layout, fakeItem);
-      const collisionNorth =
-        firstCollision !== undefined &&
-        firstCollision.y + firstCollision.h > collidesWith.y;
-      const collisionWest =
-        firstCollision !== undefined &&
-        collidesWith.x + collidesWith.w > firstCollision.x;
-
-      // No collision above/left - we can move there
-      if (!firstCollision) {
-        return this.move(
+      if (!first) {
+        return this.step(
           layout,
           itemToMove,
           compactH ? fakeItem.x : undefined,
           compactV ? fakeItem.y : undefined,
-          isUserAction,
+          false,
           preventCollision
         );
       }
-
-      // Handle specific collision cases
-      if (collisionNorth && compactV) {
-        return this.move(
+      if (compactV && first.y + first.h > collidesWith.y) {
+        return this.step(
           layout,
           itemToMove,
           undefined,
           itemToMove.y + 1,
-          isUserAction,
+          false,
           preventCollision
         );
       }
-
-      if (collisionNorth && compactType === null) {
-        // Swap positions in free-form mode (#1982). The collider takes the dragged
-        // item's y; the dragged item sits just below the collider's new bottom edge
-        // (which equals the dragged item's y plus its height), so a partial overlap
-        // resolves tight instead of shoving a full item height down and leaving a gap.
-        const newCollidesY = itemToMove.y;
-        collidesWith.y = newCollidesY;
-        itemToMove.y = newCollidesY + collidesWith.h;
-        return [...layout];
+      if (compactType === null && first.y + first.h > collidesWith.y) {
+        // Swap in free-form mode (#1982): the collider takes the dragged item's
+        // y and the dragged item sits just below it, so a partial overlap
+        // resolves tight instead of leaving a gap.
+        const above = this.writable(layout, collidesWith);
+        const below = this.writable(layout, itemToMove);
+        above.y = below.y;
+        below.y += above.h;
+        return "moved";
       }
-
-      if (collisionWest && compactH) {
-        return this.move(
+      if (compactH && collidesWith.x + collidesWith.w > first.x) {
+        return this.step(
           layout,
           collidesWith,
           itemToMove.x,
           undefined,
-          isUserAction,
+          false,
           preventCollision
         );
       }
@@ -263,18 +267,7 @@ export class DragResolver {
     // Default: move down/right by 1
     const newX = compactH ? itemToMove.x + 1 : undefined;
     const newY = compactV ? itemToMove.y + 1 : undefined;
-
-    if (newX === undefined && newY === undefined) {
-      return [...layout];
-    }
-
-    return this.move(
-      layout,
-      itemToMove,
-      newX,
-      newY,
-      isUserAction,
-      preventCollision
-    );
+    if (newX === undefined && newY === undefined) return "moved";
+    return this.step(layout, itemToMove, newX, newY, false, preventCollision);
   }
 }
