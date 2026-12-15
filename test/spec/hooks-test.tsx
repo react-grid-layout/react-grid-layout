@@ -7,13 +7,13 @@
 import React from "react";
 import { renderHook, act, render, screen } from "@testing-library/react";
 
+import { useContainerWidth } from "../../src/react/hooks/useContainerWidth";
+import { useGridLayout } from "../../src/react/hooks/useGridLayout";
 import {
-  useContainerWidth,
-  useGridLayout,
   useResponsiveLayout,
   DEFAULT_BREAKPOINTS,
   DEFAULT_COLS
-} from "../../src/react/hooks/index";
+} from "../../src/react/hooks/useResponsiveLayout";
 
 import {
   horizontalCompactor,

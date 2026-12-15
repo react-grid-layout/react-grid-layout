@@ -19,7 +19,7 @@ function mount(name: string) {
   return { fixture, onLayoutChange, onDrag };
 }
 
-describe.each(["vertical", "none", "legacy", "strict"])("%s", name => {
+describe.each(["vertical", "none", "strict"])("%s", name => {
   test("a drag that moves an item calls onLayoutChange once", () => {
     const { fixture, onLayoutChange } = mount(name);
     drag(fixture, "a", [
@@ -88,7 +88,7 @@ test("the onDrag placeholder is where the item moved on that event", () => {
   expect({ x: placeholder.x, y: placeholder.y }).toEqual({ x: 0, y: 2 });
 });
 
-describe.each(["vertical", "legacy"])("Responsive %s", name => {
+describe.each(["vertical"])("Responsive %s", name => {
   test("a compactor swap calls onLayoutChange once", () => {
     const onLayoutChange = jest.fn();
     const v = variant(name);
@@ -102,11 +102,7 @@ describe.each(["vertical", "legacy"])("Responsive %s", name => {
       props: { onLayoutChange }
     });
     onLayoutChange.mockClear();
-    fixture.rerenderProps(
-      v.api === "legacy"
-        ? { compactType: "horizontal" }
-        : { compactor: horizontalCompactor }
-    );
+    fixture.rerenderProps({ compactor: horizontalCompactor });
     expect(onLayoutChange).toHaveBeenCalledTimes(1);
   });
 });

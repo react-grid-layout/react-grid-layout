@@ -14,8 +14,6 @@ import { GridLayout } from "../../src/react/components/GridLayout";
 import { ResponsiveGridLayout } from "../../src/react/components/ResponsiveGridLayout";
 import { useGridLayout } from "../../src/react/hooks/useGridLayout";
 import { useResponsiveLayout } from "../../src/react/hooks/useResponsiveLayout";
-import LegacyGridLayout from "../../src/legacy/ReactGridLayout";
-import LegacyResponsive from "../../src/legacy/ResponsiveReactGridLayout";
 import { dropExternal } from "../golden-react/drop";
 
 const item: LayoutItem = { i: "a", x: 0, y: 0, w: 1, h: 1 };
@@ -535,7 +533,7 @@ describe("validateLayoutInput", () => {
   });
 });
 
-test.each(["props", "data-grid", "legacy", "responsive", "legacy-responsive"])(
+test.each(["props", "data-grid", "responsive"])(
   "%s intake bounds geometry on mount and prop sync",
   route => {
     const changed = jest.fn();
@@ -561,33 +559,6 @@ test.each(["props", "data-grid", "legacy", "responsive", "legacy-responsive"])(
             {children}
           </ResponsiveGridLayout>
         );
-      if (route === "legacy-responsive")
-        return (
-          <LegacyResponsive
-            width={800}
-            breakpoints={{ lg: 0 }}
-            cols={{ lg: 4 }}
-            maxRows={20}
-            layouts={{ lg: input }}
-            compactType={null}
-            onLayoutChange={changed}
-          >
-            {children}
-          </LegacyResponsive>
-        );
-      if (route === "legacy")
-        return (
-          <LegacyGridLayout
-            width={800}
-            cols={4}
-            maxRows={20}
-            layout={input}
-            compactType={null}
-            onLayoutChange={changed}
-          >
-            {children}
-          </LegacyGridLayout>
-        );
       return (
         <GridLayout
           width={800}
@@ -606,7 +577,7 @@ test.each(["props", "data-grid", "legacy", "responsive", "legacy-responsive"])(
       expect(cell.style.width).toBe("780px");
       expect(cell.style.height).toBe("3190px");
       expect(cell.style.transform).toBe("translate(10px,3210px)");
-      if (route !== "responsive" && route !== "legacy-responsive") {
+      if (route !== "responsive") {
         expect(changed.mock.calls.at(-1)?.[0][0]).toMatchObject(bounded);
       }
     };
@@ -1009,7 +980,7 @@ test.each(["maxW", "maxH"] as const)(
 );
 
 test("the public GridLayout keeps its 2.x display name", () => {
-  // DevTools labels, WidthProvider's wrapper name and display-name selectors
+  // DevTools labels, wrapper names and display-name selectors
   // all read this; the intake wrapper must not rename the component.
   expect(GridLayout.displayName ?? GridLayout.name).toBe("GridLayout");
 });

@@ -18,8 +18,11 @@ jest.mock("react-draggable", () => {
   };
 });
 
-import { GridItem, type GridItemProps } from "../../src/react/index";
-import ResponsiveReactGridLayout from "../../src/legacy/ResponsiveReactGridLayout";
+import {
+  GridItem,
+  type GridItemProps
+} from "../../src/react/components/GridItem";
+import { ResponsiveReactGridLayout } from "./helpers/v1Props";
 import GridLayout from "../../src/react/components/GridLayout";
 
 describe("#1793 allowMobileScroll forwarding", () => {
@@ -44,7 +47,6 @@ describe("#1793 allowMobileScroll forwarding", () => {
       isDraggable: true,
       isResizable: false,
       isBounded: false,
-      useCSSTransforms: false,
       ...props
     };
     render(<GridItem {...base} />);

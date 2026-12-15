@@ -12,7 +12,7 @@
 import * as React from "react";
 import { render, act } from "@testing-library/react";
 import { useContainerWidth } from "../../src/react/hooks/useContainerWidth";
-import { WidthProvider } from "../../src/react/components/WidthProvider";
+import GridLayout from "../../src/react/components/GridLayout";
 
 declare const triggerResize: (width: number, height?: number) => void;
 
@@ -158,40 +158,36 @@ describe("#2271 sub-pixel width stability", () => {
     });
   });
 
-  describe("WidthProvider", () => {
-    const widths: number[] = [];
-
-    function Probe({
-      width,
-      innerRef
-    }: {
-      width: number;
-      innerRef?: React.Ref<HTMLDivElement>;
-    }) {
-      widths.push(width);
-      return <div ref={innerRef} />;
+  describe("GridLayout sized by useContainerWidth", () => {
+    function Grid() {
+      const { width, containerRef } = useContainerWidth();
+      return (
+        <GridLayout
+          width={width}
+          innerRef={containerRef}
+          layout={[{ i: "a", x: 0, y: 0, w: 1, h: 1 }]}
+          gridConfig={{ cols: 12, rowHeight: 30, margin: [0, 0] }}
+          dragConfig={{ enabled: false }}
+        >
+          <div key="a" data-testid="item" />
+        </GridLayout>
+      );
     }
-    const Wrapped = WidthProvider(Probe);
 
-    beforeEach(() => {
-      widths.length = 0;
-    });
-
-    it("reports whole-pixel widths and ignores sub-pixel deltas", () => {
-      render(<Wrapped />);
+    it("sizes items from whole-pixel widths and ignores sub-pixel deltas", () => {
+      const { getByTestId } = render(<Grid />);
+      const item = getByTestId("item");
       act(() => {
         triggerResize(1199 + 2 / 3);
       });
-      expect(widths[widths.length - 1]).toBe(1200);
+      expect(item.style.width).toBe("100px");
 
-      const settled = widths.length;
-      act(() => {
-        triggerResize(1199.71);
-      });
-      act(() => {
-        triggerResize(1200.24);
-      });
-      expect(widths.length).toBe(settled);
+      for (const w of [1199.71, 1200.24]) {
+        act(() => {
+          triggerResize(w);
+        });
+        expect(item.style.width).toBe("100px");
+      }
     });
   });
 });

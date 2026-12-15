@@ -41,7 +41,10 @@ jest.mock("react-resizable", () => {
 });
 
 // Import GridItem AFTER the mock is set up
-import { GridItem, type GridItemProps } from "../../src/react/index";
+import {
+  GridItem,
+  type GridItemProps
+} from "../../src/react/components/GridItem";
 import { calcGridItemWHPx, calcGridColWidth } from "../../src/core/calculate";
 import { containerBounds } from "../../src/core/constraints";
 
@@ -73,7 +76,7 @@ describe("Resize Visual Constraints (#2235)", () => {
       isDraggable: true,
       isResizable: true,
       isBounded: false,
-      useCSSTransforms: true
+      cssTransforms: true
     };
 
     render(<GridItem {...mockProps} />);
@@ -128,7 +131,7 @@ describe("Resize Visual Constraints (#2235)", () => {
       isDraggable: true,
       isResizable: true,
       isBounded: false,
-      useCSSTransforms: true
+      cssTransforms: true
     };
 
     render(<GridItem {...mockProps} />);
@@ -173,7 +176,7 @@ describe("Resize Visual Constraints (#2235)", () => {
       isDraggable: true,
       isResizable: true,
       isBounded: false,
-      useCSSTransforms: true
+      cssTransforms: true
     };
 
     render(<GridItem {...mockProps} />);
@@ -224,7 +227,7 @@ describe("Resize Bounded to Container (#1779)", () => {
       isDraggable: true,
       isResizable: true,
       isBounded: true,
-      useCSSTransforms: true,
+      cssTransforms: true,
       constraints: [containerBounds],
       ...overrides
     };

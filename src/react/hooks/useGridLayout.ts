@@ -1,18 +1,9 @@
-/**
- * useGridLayout hook
- *
- * Core hook for managing grid layout state, including drag, resize, and drop operations.
- * This extracts the state management logic from ReactGridLayout into a reusable hook.
- */
-
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
-import { deepEqual } from "fast-equals";
 import type {
   Layout,
   LayoutItem,
   DroppingPosition,
-  Compactor,
-  Mutable
+  Compactor
 } from "../../core/types.js";
 import {
   cloneLayout,
@@ -24,282 +15,133 @@ import {
 import { moveWithoutMutation } from "../../core/interaction/resolveDrag.js";
 import { boundLayoutInput } from "../../core/validation.js";
 import { verticalCompactor } from "../../core/compactors.js";
-
-// ============================================================================
-// Types
-// ============================================================================
+import { deepEqual } from "../utils.js";
 
 export interface DragState {
-  /** Currently dragging item placeholder */
   activeDrag: LayoutItem | null;
-  /** Original item before drag started */
   oldDragItem: LayoutItem | null;
-  /** Layout before drag started */
+  /** Layout before the drag started */
   oldLayout: Layout | null;
 }
 
 export interface ResizeState {
-  /** Whether a resize is in progress */
   resizing: boolean;
-  /** Original item before resize started */
   oldResizeItem: LayoutItem | null;
-  /** Layout before resize started */
+  /** Layout before the resize started */
   oldLayout: Layout | null;
 }
 
 export interface DropState {
-  /** DOM node for the dropping placeholder */
   droppingDOMNode: React.ReactElement | null;
-  /** Current drop position */
   droppingPosition: DroppingPosition | null;
 }
 
 export interface UseGridLayoutOptions {
-  /** Initial layout */
   layout: Layout;
-  /** Number of columns */
   cols: number;
   /** Maximum input rows (also capped at MAX_GRID_ROWS). */
   maxRows?: number;
-  /** Prevent collisions when moving items */
   preventCollision?: boolean;
-  /** Called when layout changes */
   onLayoutChange?: (layout: Layout) => void;
-  /** Compactor for layout compaction (default: verticalCompactor) */
+  /** Default: verticalCompactor */
   compactor?: Compactor;
 }
 
+type Move = (itemId: string, x: number, y: number) => void;
+
 export interface UseGridLayoutResult {
-  /** Current layout */
   layout: Layout;
-  /** Set layout directly */
   setLayout: (layout: Layout) => void;
-  /** Drag state */
   dragState: DragState;
-  /** Resize state */
   resizeState: ResizeState;
-  /** Drop state */
   dropState: DropState;
-  /** Start dragging an item */
   onDragStart: (itemId: string, x: number, y: number) => LayoutItem | null;
-  /** Update drag position */
-  onDrag: (itemId: string, x: number, y: number) => void;
-  /** Stop dragging */
-  onDragStop: (itemId: string, x: number, y: number) => void;
-  /** Start resizing an item */
+  onDrag: Move;
+  onDragStop: Move;
   onResizeStart: (itemId: string) => LayoutItem | null;
-  /** Update resize dimensions */
-  onResize: (
-    itemId: string,
-    w: number,
-    h: number,
-    x?: number,
-    y?: number
-  ) => void;
-  /** Stop resizing */
+  onResize: (id: string, w: number, h: number, x?: number, y?: number) => void;
   onResizeStop: (itemId: string, w: number, h: number) => void;
-  /** Start dropping (external drag-in) */
-  onDropDragOver: (
-    droppingItem: LayoutItem,
-    position: DroppingPosition
-  ) => void;
-  /** Update drop position */
+  /** Start an external drag-in */
+  onDropDragOver: (item: LayoutItem, position: DroppingPosition) => void;
   onDropDragLeave: () => void;
-  /** Complete drop */
   onDrop: (droppingItem: LayoutItem) => void;
   /** Container height in rows */
   containerHeight: number;
-  /** Whether any drag/resize is active */
+  /** Whether any drag, resize or drop is active */
   isInteracting: boolean;
-  /** Get the compactor being used */
   compactor: Compactor;
 }
 
-// ============================================================================
-// Hook Implementation
-// ============================================================================
+const IDLE_DRAG: DragState = {
+  activeDrag: null,
+  oldDragItem: null,
+  oldLayout: null
+};
+const IDLE_RESIZE: ResizeState = {
+  resizing: false,
+  oldResizeItem: null,
+  oldLayout: null
+};
+const IDLE_DROP: DropState = { droppingDOMNode: null, droppingPosition: null };
+const DROPPING_ID = "__dropping-elem__";
 
 /**
- * Hook for managing grid layout state.
- *
- * Handles all layout state including drag, resize, and drop operations.
- * Uses immutable updates and provides callbacks for all interactions.
- *
- * @example
- * ```tsx
- * function MyGrid() {
- *   const {
- *     layout,
- *     onDragStart,
- *     onDrag,
- *     onDragStop,
- *     containerHeight
- *   } = useGridLayout({
- *     layout: initialLayout,
- *     cols: 12
- *   });
- *
- *   return (
- *     <div style={{ height: containerHeight }}>
- *       {layout.map(item => (
- *         <GridItem
- *           key={item.i}
- *           {...item}
- *           onDragStart={() => onDragStart(item.i, item.x, item.y)}
- *         />
- *       ))}
- *     </div>
- *   );
- * }
- * ```
+ * Grid layout state with drag, resize and drop operations: immutable updates,
+ * callbacks for every interaction.
  */
-export function useGridLayout(
-  options: UseGridLayoutOptions
-): UseGridLayoutResult {
-  const {
-    layout: propsLayout,
-    cols,
-    maxRows = Infinity,
-    preventCollision = false,
-    onLayoutChange,
-    compactor = verticalCompactor
-  } = options;
-
-  // Track if we're currently dragging to block prop updates
+export function useGridLayout({
+  layout: propsLayout,
+  cols,
+  maxRows = Infinity,
+  preventCollision = false,
+  onLayoutChange,
+  compactor = verticalCompactor
+}: UseGridLayoutOptions): UseGridLayoutResult {
   const isDraggingRef = useRef(false);
   // RGL_W002/W007 warn once per hook instance, not per setLayout or drop.
   const warnScope = useRef({}).current;
 
-  // Initialize layout with compaction using the compactor
-  const [layout, setLayoutState] = useState<Layout>(() => {
-    const corrected = correctBounds(
-      cloneLayout(boundLayoutInput(propsLayout, { cols, maxRows }, warnScope)),
-      { cols }
-    );
-    return compactor.compact(corrected, cols);
-  });
+  // Correct bounds, then compact (#2213).
+  const settle = useCallback(
+    (next: LayoutItem[]) =>
+      compactor.compact(correctBounds(next, { cols }), cols),
+    [cols, compactor]
+  );
+  const intake = useCallback(
+    (input: Layout) =>
+      settle(
+        cloneLayout(boundLayoutInput(input, { cols, maxRows }, warnScope))
+      ),
+    [settle, cols, maxRows, warnScope]
+  );
 
-  // Drag state
-  const [dragState, setDragState] = useState<DragState>({
-    activeDrag: null,
-    oldDragItem: null,
-    oldLayout: null
-  });
-
-  // Resize state
-  const [resizeState, setResizeState] = useState<ResizeState>({
-    resizing: false,
-    oldResizeItem: null,
-    oldLayout: null
-  });
-
-  // Drop state
-  const [dropState, setDropState] = useState<DropState>({
-    droppingDOMNode: null,
-    droppingPosition: null
-  });
-
-  // Track previous layout for change detection
+  const [layout, setLayoutState] = useState<Layout>(() => intake(propsLayout));
+  const [dragState, setDragState] = useState(IDLE_DRAG);
+  const [resizeState, setResizeState] = useState(IDLE_RESIZE);
+  const [dropState, setDropState] = useState(IDLE_DROP);
   const prevLayoutRef = useRef<Layout>(layout);
 
-  // Set layout with optional compaction - use compactor.compact() (#2213)
   const setLayout = useCallback(
-    (newLayout: Layout) => {
-      const corrected = correctBounds(
-        cloneLayout(boundLayoutInput(newLayout, { cols, maxRows }, warnScope)),
-        { cols }
-      );
-      const compacted = compactor.compact(corrected, cols);
-      setLayoutState(compacted);
-    },
-    [cols, maxRows, compactor, warnScope]
+    (next: Layout) => setLayoutState(intake(next)),
+    [intake]
   );
 
-  // Sync layout from props when not dragging
   useEffect(() => {
     if (isDraggingRef.current) return;
-
-    if (!deepEqual(propsLayout, prevLayoutRef.current)) {
-      setLayout(propsLayout);
-    }
+    if (!deepEqual(propsLayout, prevLayoutRef.current)) setLayout(propsLayout);
   }, [propsLayout, setLayout]);
 
-  // Notify layout changes
   useEffect(() => {
-    if (!deepEqual(layout, prevLayoutRef.current)) {
-      prevLayoutRef.current = layout;
-      onLayoutChange?.(layout);
-    }
+    if (deepEqual(layout, prevLayoutRef.current)) return;
+    prevLayoutRef.current = layout;
+    onLayoutChange?.(layout);
   }, [layout, onLayoutChange]);
 
-  // ============================================================================
-  // Drag Handlers
-  // ============================================================================
-
-  const onDragStart = useCallback(
-    (itemId: string, x: number, y: number): LayoutItem | null => {
+  const moveAndCompact = useCallback(
+    (itemId: string, x: number, y: number): Layout | null => {
       const item = getLayoutItem(layout, itemId);
       if (!item) return null;
-
-      isDraggingRef.current = true;
-
-      const placeholder: LayoutItem = {
-        ...cloneLayoutItem(item),
-        x,
-        y,
-        static: false,
-        moved: false
-      };
-
-      setDragState({
-        activeDrag: placeholder,
-        oldDragItem: cloneLayoutItem(item),
-        oldLayout: cloneLayout(layout)
-      });
-
-      return placeholder;
-    },
-    [layout]
-  );
-
-  const onDrag = useCallback(
-    (itemId: string, x: number, y: number) => {
-      const item = getLayoutItem(layout, itemId);
-      if (!item) return;
-
-      // Update placeholder position
-      setDragState(prev => ({
-        ...prev,
-        activeDrag: prev.activeDrag ? { ...prev.activeDrag, x, y } : null
-      }));
-
-      // Move element and update layout
-      const newLayout = moveWithoutMutation(
-        compactor.type,
-        layout,
-        item,
-        x,
-        y,
-        true, // isUserAction
-        preventCollision,
-        compactor.allowOverlap
-      );
-
-      // Compact layout - use compactor.compact() (#2213)
-      const compacted = compactor.compact(newLayout, cols);
-
-      setLayoutState(compacted);
-    },
-    [layout, cols, compactor, preventCollision]
-  );
-
-  const onDragStop = useCallback(
-    (itemId: string, x: number, y: number) => {
-      const item = getLayoutItem(layout, itemId);
-      if (!item) return;
-
-      // Final move
-      const newLayout = moveWithoutMutation(
+      const moved = moveWithoutMutation(
         compactor.type,
         layout,
         item,
@@ -309,38 +151,66 @@ export function useGridLayout(
         preventCollision,
         compactor.allowOverlap
       );
-
-      // Compact and finalize - use compactor.compact() (#2213)
-      const compacted = compactor.compact(newLayout, cols);
-
-      isDraggingRef.current = false;
-
-      setDragState({
-        activeDrag: null,
-        oldDragItem: null,
-        oldLayout: null
-      });
-
-      setLayoutState(compacted);
+      return compactor.compact(moved, cols);
     },
     [layout, cols, compactor, preventCollision]
   );
 
-  // ============================================================================
-  // Resize Handlers
-  // ============================================================================
+  const onDragStart = useCallback(
+    (itemId: string, x: number, y: number): LayoutItem | null => {
+      const item = getLayoutItem(layout, itemId);
+      if (!item) return null;
+      isDraggingRef.current = true;
+      const activeDrag = {
+        ...cloneLayoutItem(item),
+        x,
+        y,
+        static: false,
+        moved: false
+      };
+      setDragState({
+        activeDrag,
+        oldDragItem: cloneLayoutItem(item),
+        oldLayout: cloneLayout(layout)
+      });
+      return activeDrag;
+    },
+    [layout]
+  );
+
+  const onDrag = useCallback<Move>(
+    (id, x, y) => {
+      const compacted = moveAndCompact(id, x, y);
+      if (!compacted) return;
+      setDragState(prev => ({
+        ...prev,
+        activeDrag: prev.activeDrag && { ...prev.activeDrag, x, y }
+      }));
+      setLayoutState(compacted);
+    },
+    [moveAndCompact]
+  );
+
+  const onDragStop = useCallback<Move>(
+    (id, x, y) => {
+      const compacted = moveAndCompact(id, x, y);
+      if (!compacted) return;
+      isDraggingRef.current = false;
+      setDragState(IDLE_DRAG);
+      setLayoutState(compacted);
+    },
+    [moveAndCompact]
+  );
 
   const onResizeStart = useCallback(
     (itemId: string): LayoutItem | null => {
       const item = getLayoutItem(layout, itemId);
       if (!item) return null;
-
       setResizeState({
         resizing: true,
         oldResizeItem: cloneLayoutItem(item),
         oldLayout: cloneLayout(layout)
       });
-
       return item;
     },
     [layout]
@@ -348,116 +218,70 @@ export function useGridLayout(
 
   const onResize = useCallback(
     (itemId: string, w: number, h: number, x?: number, y?: number) => {
-      const newLayout = layout.map(item => {
-        if (item.i === itemId) {
-          const updated: LayoutItem = {
-            ...item,
-            w,
-            h
-          };
-          if (x !== undefined) (updated as Mutable<LayoutItem>).x = x;
-          if (y !== undefined) (updated as Mutable<LayoutItem>).y = y;
-          return updated;
-        }
-        return item;
-      });
-
-      // Correct bounds and compact - use compactor.compact() (#2213)
-      const corrected = correctBounds(newLayout, { cols });
-      const compacted = compactor.compact(corrected, cols);
-
-      setLayoutState(compacted);
+      setLayoutState(
+        settle(
+          layout.map(item => {
+            if (item.i !== itemId) return item;
+            return {
+              ...item,
+              w,
+              h,
+              ...(x !== undefined && { x }),
+              ...(y !== undefined && { y })
+            };
+          })
+        )
+      );
     },
-    [layout, cols, compactor]
+    [layout, settle]
   );
 
   const onResizeStop = useCallback(
     (itemId: string, w: number, h: number) => {
-      // Apply final resize
       onResize(itemId, w, h);
-
-      setResizeState({
-        resizing: false,
-        oldResizeItem: null,
-        oldLayout: null
-      });
+      setResizeState(IDLE_RESIZE);
     },
     [onResize]
   );
 
-  // ============================================================================
-  // Drop Handlers
-  // ============================================================================
-
   const onDropDragOver = useCallback(
     (droppingItem: LayoutItem, position: DroppingPosition) => {
-      // Check if item already exists in layout
-      const existingItem = getLayoutItem(layout, droppingItem.i);
-
-      if (!existingItem) {
-        // Add dropping item to layout - use compactor.compact() (#2213)
-        // Resolved rows may exceed intake bounds. Validate only the new item.
-        const newLayout = [
-          ...layout,
-          boundLayoutInput([droppingItem], { cols, maxRows }, warnScope)[0]!
-        ];
-        const corrected = correctBounds(newLayout, { cols });
-        const compacted = compactor.compact(corrected, cols);
-        setLayoutState(compacted);
+      if (!getLayoutItem(layout, droppingItem.i)) {
+        // Resolved rows may exceed intake bounds: validate only the new item.
+        const bounded = boundLayoutInput(
+          [droppingItem],
+          { cols, maxRows },
+          warnScope
+        );
+        setLayoutState(settle([...layout, bounded[0]!]));
       }
-
-      setDropState({
-        droppingDOMNode: null, // Will be set by component
-        droppingPosition: position
-      });
+      setDropState({ droppingDOMNode: null, droppingPosition: position });
     },
-    [layout, cols, maxRows, compactor, warnScope]
+    [layout, cols, maxRows, settle, warnScope]
   );
 
   const onDropDragLeave = useCallback(() => {
-    // Remove dropping placeholder from layout
-    const newLayout = layout.filter(item => item.i !== "__dropping-elem__");
-    setLayoutState(newLayout);
-
-    setDropState({
-      droppingDOMNode: null,
-      droppingPosition: null
-    });
+    setLayoutState(layout.filter(item => item.i !== DROPPING_ID));
+    setDropState(IDLE_DROP);
   }, [layout]);
 
   const onDrop = useCallback(
     (droppingItem: LayoutItem) => {
-      // Replace placeholder with actual item
-      const newLayout = layout.map(item => {
-        if (item.i === "__dropping-elem__") {
-          return {
-            ...item,
-            i: droppingItem.i,
-            static: false
-          };
-        }
-        return item;
-      });
-
-      // Use compactor.compact() (#2213)
-      const corrected = correctBounds(newLayout, { cols });
-      const compacted = compactor.compact(corrected, cols);
-      setLayoutState(compacted);
-
-      setDropState({
-        droppingDOMNode: null,
-        droppingPosition: null
-      });
+      setLayoutState(
+        settle(
+          layout.map(item =>
+            item.i === DROPPING_ID
+              ? { ...item, i: droppingItem.i, static: false }
+              : item
+          )
+        )
+      );
+      setDropState(IDLE_DROP);
     },
-    [layout, cols, compactor]
+    [layout, settle]
   );
 
-  // ============================================================================
-  // Computed Values
-  // ============================================================================
-
   const containerHeight = useMemo(() => bottom(layout), [layout]);
-
   const isInteracting =
     dragState.activeDrag !== null ||
     resizeState.resizing ||

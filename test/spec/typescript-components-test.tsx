@@ -7,14 +7,16 @@ import { render, screen, act } from "@testing-library/react";
 
 // Import from the new TypeScript modules
 import {
-  GridItem,
   GridLayout,
   ResponsiveGridLayout,
-  type GridItemProps,
   type GridLayoutProps,
   type ResponsiveGridLayoutProps,
   type Layout
 } from "../../src/react/index";
+import {
+  GridItem,
+  type GridItemProps
+} from "../../src/react/components/GridItem";
 
 // Import core utilities to verify they work
 import {
@@ -62,7 +64,7 @@ describe("TypeScript Components", () => {
       isDraggable: true,
       isResizable: true,
       isBounded: false,
-      useCSSTransforms: true
+      cssTransforms: true
     };
 
     it("renders correctly", () => {
@@ -227,14 +229,13 @@ describe("TypeScript Components", () => {
       expect(container.querySelector(".react-grid-layout")).toBeInTheDocument();
     });
 
-    it("applies transforms when useCSSTransforms is true", () => {
+    it("applies transforms by default", () => {
       const { container } = render(
         <GridLayout
           className="layout"
           cols={12}
           rowHeight={30}
           width={1200}
-          useCSSTransforms={true}
           layout={[{ i: "a", x: 0, y: 0, w: 2, h: 2 }]}
         >
           <div key="a">a</div>
@@ -672,7 +673,7 @@ describe("TypeScript Components", () => {
         isDraggable: true,
         isResizable: true,
         isBounded: false,
-        useCSSTransforms: true
+        cssTransforms: true
       };
 
       const { container } = render(<GridItem {...mockProps} />);

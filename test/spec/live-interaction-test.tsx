@@ -1,7 +1,6 @@
 import React from "react";
 import { act, render } from "@testing-library/react";
 import GridLayout from "../../src/react/components/GridLayout";
-import LegacyGridLayout from "../../src/legacy/ReactGridLayout";
 import GridItem from "../../src/react/components/GridItem";
 import {
   absoluteStrategy,
@@ -9,9 +8,6 @@ import {
   noCompactor,
   transformStrategy
 } from "../../src/core/index";
-
-const Modern = GridLayout;
-const Legacy = LegacyGridLayout;
 
 function mouse(node: Element | Document, type: string, x: number, y: number) {
   const event = new MouseEvent(type, {
@@ -29,12 +25,9 @@ function mouse(node: Element | Document, type: string, x: number, y: number) {
 }
 
 const modes = [
-  { name: "v2 transform", legacy: false, absolute: false, scale: 1 },
-  { name: "v2 absolute", legacy: false, absolute: true, scale: 1 },
-  { name: "v2 scaled", legacy: false, absolute: false, scale: 0.5 },
-  { name: "legacy transform", legacy: true, absolute: false, scale: 1 },
-  { name: "legacy absolute", legacy: true, absolute: true, scale: 1 },
-  { name: "legacy scaled", legacy: true, absolute: false, scale: 0.5 }
+  { name: "v2 transform", absolute: false, scale: 1 },
+  { name: "v2 absolute", absolute: true, scale: 1 },
+  { name: "v2 scaled", absolute: false, scale: 0.5 }
 ];
 
 function setup(mode: (typeof modes)[number]) {
@@ -56,33 +49,20 @@ function setup(mode: (typeof modes)[number]) {
     children
   };
   const result = render(
-    mode.legacy ? (
-      <Legacy
-        {...common}
-        cols={12}
-        rowHeight={100}
-        margin={[0, 0]}
-        containerPadding={[0, 0]}
-        compactType={null}
-        useCSSTransforms={!mode.absolute}
-        transformScale={mode.scale}
-      />
-    ) : (
-      <Modern
-        {...common}
-        gridConfig={{
-          cols: 12,
-          rowHeight: 100,
-          margin: [0, 0],
-          containerPadding: [0, 0]
-        }}
-        dragConfig={{ threshold: 0 }}
-        compactor={noCompactor}
-        positionStrategy={
-          mode.absolute ? absoluteStrategy : createScaledStrategy(mode.scale)
-        }
-      />
-    )
+    <GridLayout
+      {...common}
+      gridConfig={{
+        cols: 12,
+        rowHeight: 100,
+        margin: [0, 0],
+        containerPadding: [0, 0]
+      }}
+      dragConfig={{ threshold: 0 }}
+      compactor={noCompactor}
+      positionStrategy={
+        mode.absolute ? absoluteStrategy : createScaledStrategy(mode.scale)
+      }
+    />
   );
   return { ...result, onDrag, onDragStop, onResize, onResizeStop };
 }
@@ -226,14 +206,14 @@ it("does not trigger drag callbacks before the v2 threshold", () => {
   const onDragStart = jest.fn();
   const onDragStop = jest.fn();
   const { container } = render(
-    <Modern
+    <GridLayout
       width={1200}
       layout={[{ i: "a", x: 0, y: 0, w: 2, h: 2 }]}
       onDragStart={onDragStart}
       onDragStop={onDragStop}
     >
       <div key="a">a</div>
-    </Modern>
+    </GridLayout>
   );
   const item = container.querySelector(".react-grid-item")!;
   mouse(item, "mousedown", 0, 0);
@@ -246,7 +226,7 @@ it("does not trigger drag callbacks before the v2 threshold", () => {
 
 it("retains pixel drag bounds and resize min/max constraints", () => {
   const { container } = render(
-    <Modern
+    <GridLayout
       width={1200}
       layout={[{ i: "a", x: 0, y: 0, w: 2, h: 2, maxW: 3, maxH: 3 }]}
       gridConfig={{
@@ -259,7 +239,7 @@ it("retains pixel drag bounds and resize min/max constraints", () => {
       dragConfig={{ bounded: true, threshold: 0 }}
     >
       <div key="a">a</div>
-    </Modern>
+    </GridLayout>
   );
   const grid = container.querySelector(".react-grid-layout")!;
   Object.defineProperty(grid, "clientHeight", { value: 400 });

@@ -59,16 +59,18 @@ test("an inline compactor with the same settings never re-syncs", () => {
   expect(compact.mock.calls.length).toBe(calls);
 });
 
-test("a legacy grid with preventCollision never re-syncs on parent renders", () => {
+test("a compactor rebuilt each render with preventCollision never re-syncs", () => {
   const compact = jest.spyOn(verticalCompactor, "compact");
   try {
     const fixture = mountGrid({
-      variant: variant("legacy"),
-      props: { preventCollision: true }
+      variant: variant("vertical"),
+      props: { compactor: getCompactor("vertical", false, true) }
     });
     const calls = compact.mock.calls.length;
     for (let n = 0; n < 5; n++)
-      fixture.rerenderProps({ preventCollision: true });
+      fixture.rerenderProps({
+        compactor: getCompactor("vertical", false, true)
+      });
     expect(compact.mock.calls.length).toBe(calls);
   } finally {
     compact.mockRestore();
@@ -110,10 +112,8 @@ describe("RGL_W008", () => {
 
   // The warning dedupes once per module, so the silent paths run first, before
   // anything has used up the one warning.
-  test("legacy compactType=wrap and other getCompactor calls do not warn", () => {
-    mountGrid({
-      variant: { name: "legacy-wrap", api: "legacy", compact: "wrap" }
-    });
+  test("a wrap grid and other getCompactor calls do not warn", () => {
+    mountGrid({ variant: { name: "wrap", compact: "wrap" } });
     getCompactor("vertical");
     getCompactor(null, true, true);
     expect(w008()).toHaveLength(0);

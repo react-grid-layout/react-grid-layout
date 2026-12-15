@@ -5,18 +5,12 @@ import {
   assertLayoutStructure,
   validateLayout,
   validateLayoutInput,
-  absoluteStrategy,
   verticalCompactor
 } from "../../src/core";
 import * as root from "../../src/index";
 import type { DropConfig, Layout, LayoutItem } from "../../src/core/types";
-import {
-  GridItem,
-  GridLayout,
-  ResponsiveGridLayout
-} from "../../src/react/components";
-import ReactGridLayout from "../../src/legacy/ReactGridLayout";
-import ResponsiveReactGridLayout from "../../src/legacy/ResponsiveReactGridLayout";
+import { GridLayout } from "../../src/react/components/GridLayout";
+import { ResponsiveGridLayout } from "../../src/react/components/ResponsiveGridLayout";
 import { dropExternal } from "../golden-react/drop";
 
 let warn: jest.SpyInstance;
@@ -139,71 +133,9 @@ describe("intake codes", () => {
   });
 });
 
-describe("RGL_W010: legacy verticalCompact={false}", () => {
-  const children = [<div key="a" data-grid={{ x: 0, y: 0, w: 1, h: 1 }} />];
-  test.each([
-    ["ReactGridLayout", ReactGridLayout],
-    ["ResponsiveReactGridLayout", ResponsiveReactGridLayout]
-  ] as const)(
-    "<%s> warns once per grid, with the v1 text",
-    (name, Component) => {
-      const view = render(
-        <Component width={1200} verticalCompact={false}>
-          {children}
-        </Component>
-      );
-      view.rerender(
-        <Component width={1100} verticalCompact={false}>
-          {children}
-        </Component>
-      );
-      view.rerender(
-        <Component width={1000} verticalCompact={false}>
-          {children}
-        </Component>
-      );
-      expect(warn.mock.calls.map(call => call[0])).toEqual([
-        `\`verticalCompact\` on <${name}> is deprecated and will be removed soon. ` +
-          'Use `compactType`: "horizontal" | "vertical" | null. (RGL_W010)'
-      ]);
-      // A second grid is a second scope.
-      render(
-        <Component width={1200} verticalCompact={false}>
-          {children}
-        </Component>
-      );
-      expect(warn).toHaveBeenCalledTimes(2);
-    }
-  );
-  test("warns once under StrictMode", () => {
-    render(
-      <React.StrictMode>
-        <ReactGridLayout width={1200} verticalCompact={false}>
-          {children}
-        </ReactGridLayout>
-      </React.StrictMode>
-    );
-    expect(warnedCodes()).toEqual(["RGL_W010"]);
-  });
-  test("is silent in production", () => {
-    inProduction(() => {
-      render(
-        <ReactGridLayout width={1200} verticalCompact={false}>
-          {children}
-        </ReactGridLayout>
-      );
-    });
-    expect(warn).not.toHaveBeenCalled();
-  });
-});
-
-describe("modern-entry deprecations", () => {
-  const all = ["RGL_W014", "RGL_W015", "RGL_W017"];
-  // Every deprecated drop and data-grid prop at once.
-  const deprecated = (
-    Grid: React.ElementType,
-    width = 1200
-  ): React.ReactElement => (
+describe("props that v2 deprecated", () => {
+  const onDropDragOver = () => {};
+  const grid = (Grid: React.ElementType, width = 1200): React.ReactElement => (
     <Grid
       width={width}
       droppingItem={{ i: "drop", x: 0, y: 0, w: 1, h: 1 }}
@@ -212,26 +144,19 @@ describe("modern-entry deprecations", () => {
       <div key="a" data-grid={{ x: 0, y: 0, w: 1, h: 1 }} />
     </Grid>
   );
-  const onDropDragOver = () => {};
 
-  test("RGL_W014 onDropDragOver, RGL_W015 data-grid and RGL_W017 droppingItem warn once per grid", () => {
-    const view = render(deprecated(GridLayout));
-    view.rerender(deprecated(GridLayout, 1100));
-    view.rerender(deprecated(GridLayout, 1000));
-    expect(warnedCodes().sort()).toEqual(all);
-  });
-
-  test("each warns once under StrictMode", () => {
-    render(<React.StrictMode>{deprecated(GridLayout)}</React.StrictMode>);
-    expect(warnedCodes().sort()).toEqual(all);
-  });
-
-  test("a modern responsive grid warns each code once, not once per layer", () => {
-    const view = render(deprecated(ResponsiveGridLayout));
-    // Crossing a breakpoint must not warn again.
-    view.rerender(deprecated(ResponsiveGridLayout, 500));
-    expect(warnedCodes().sort()).toEqual(all);
-  });
+  test.each([
+    ["GridLayout", GridLayout],
+    ["ResponsiveGridLayout", ResponsiveGridLayout]
+  ] as const)(
+    "<%s> takes droppingItem, onDropDragOver and data-grid without warning",
+    (_name, Grid) => {
+      const view = render(grid(Grid));
+      view.rerender(grid(Grid, 500));
+      render(<React.StrictMode>{grid(Grid)}</React.StrictMode>);
+      expect(warn).not.toHaveBeenCalled();
+    }
+  );
 
   test("the replacements are silent", () => {
     render(
@@ -250,27 +175,6 @@ describe("modern-entry deprecations", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  test.each([
-    ["ReactGridLayout", ReactGridLayout],
-    ["ResponsiveReactGridLayout", ResponsiveReactGridLayout]
-  ] as const)("legacy <%s> with the same props is silent", (_name, Grid) => {
-    render(deprecated(Grid));
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  test("a modern grid nested in a legacy grid item still warns", () => {
-    render(
-      <ReactGridLayout width={1200}>
-        <div key="a" data-grid={{ x: 0, y: 0, w: 4, h: 4 }}>
-          <GridLayout width={400} onDropDragOver={onDropDragOver}>
-            <div key="b" />
-          </GridLayout>
-        </div>
-      </ReactGridLayout>
-    );
-    expect(warnedCodes()).toEqual(["RGL_W014"]);
-  });
-
   test("a falsy data-grid, which the grid ignores, is silent", () => {
     render(
       <GridLayout width={1200} layout={[{ i: "a", x: 0, y: 0, w: 1, h: 1 }]}>
@@ -279,80 +183,15 @@ describe("modern-entry deprecations", () => {
     );
     expect(warn).not.toHaveBeenCalled();
   });
-
-  test("all are silent in production", () => {
-    inProduction(() => {
-      render(deprecated(GridLayout));
-    });
-    expect(warn).not.toHaveBeenCalled();
-  });
 });
 
-describe("RGL_W009: direct GridItem flags", () => {
-  const props = {
-    cols: 12,
-    containerWidth: 1200,
-    margin: [10, 10] as const,
-    containerPadding: [10, 10] as const,
-    rowHeight: 30,
-    maxRows: Infinity,
-    isDraggable: false,
-    isResizable: false,
-    isBounded: false,
-    x: 0,
-    y: 0,
-    w: 1,
-    h: 1,
-    i: "a"
-  };
-
-  test.each([
-    ["useCSSTransforms", { useCSSTransforms: false }],
-    ["usePercentages", { usePercentages: true }]
-  ])("explicit %s without a strategy warns once", (_flag, flags) => {
-    const view = render(
-      <GridItem {...props} {...flags}>
-        <div />
-      </GridItem>
-    );
-    view.rerender(
-      <GridItem {...props} {...flags} x={1}>
-        <div />
-      </GridItem>
-    );
-    expect(warnedCodes()).toEqual(["RGL_W009"]);
-    const message = String(warn.mock.calls[0]![0]);
-    expect(message).toContain("transformStrategy");
-    expect(message).toContain("absoluteStrategy");
-    expect(message).toContain("calcStyle");
-  });
-
-  test("flags behind a positionStrategy, or no flags at all, are silent", () => {
-    render(
-      <GridItem
-        {...props}
-        useCSSTransforms={false}
-        positionStrategy={absoluteStrategy}
-      >
-        <div />
-      </GridItem>
-    );
-    render(
-      <GridItem {...props}>
-        <div />
-      </GridItem>
-    );
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  test("GridLayout's own items and placeholder are silent", () => {
+describe("GridLayout items", () => {
+  test("a drag, with its placeholder item, warns nothing", () => {
     const view = render(
       <GridLayout width={1200} layout={[{ i: "a", x: 0, y: 0, w: 1, h: 1 }]}>
         <div key="a" />
       </GridLayout>
     );
-    // Drag to render the placeholder GridItem, which passes useCSSTransforms
-    // without a strategy.
     const mouse = (node: Element | Document, type: string, x: number) =>
       act(() => {
         node.dispatchEvent(
@@ -373,17 +212,6 @@ describe("RGL_W009: direct GridItem flags", () => {
       view.container.querySelector(".react-grid-placeholder")
     ).not.toBeNull();
     mouse(document, "mouseup", 200);
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  test("is silent in production", () => {
-    inProduction(() => {
-      render(
-        <GridItem {...props} useCSSTransforms={false}>
-          <div />
-        </GridItem>
-      );
-    });
     expect(warn).not.toHaveBeenCalled();
   });
 });
@@ -438,7 +266,7 @@ describe("assertLayoutStructure (RGL_W013 replacement)", () => {
   });
 });
 
-describe("dropConfig.defaultItem.i (RGL_W017 replacement)", () => {
+describe("dropConfig.defaultItem.i", () => {
   function dropWith(defaultItem: DropConfig["defaultItem"]) {
     const onDrop = jest.fn();
     const view = render(

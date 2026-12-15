@@ -5,7 +5,6 @@ export default defineConfig({
     index: "src/index.ts",
     core: "src/core/index.ts",
     react: "src/react/index.ts",
-    legacy: "src/legacy/index.ts",
     extras: "src/extras/index.ts"
   },
   format: ["esm", "cjs"],
@@ -14,12 +13,5 @@ export default defineConfig({
   sourcemap: false,
   clean: true,
   treeshake: true,
-  external: [
-    "react",
-    "react-dom",
-    "react-draggable",
-    "react-resizable",
-    "clsx",
-    "fast-equals"
-  ]
+  external: ["react", "react-dom", "react-draggable", "react-resizable"]
 });

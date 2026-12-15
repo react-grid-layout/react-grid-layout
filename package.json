@@ -36,16 +36,6 @@
         "default": "./dist/react.js"
       }
     },
-    "./legacy": {
-      "import": {
-        "types": "./dist/legacy.d.mts",
-        "default": "./dist/legacy.mjs"
-      },
-      "require": {
-        "types": "./dist/legacy.d.ts",
-        "default": "./dist/legacy.js"
-      }
-    },
     "./extras": {
       "import": {
         "types": "./dist/extras.d.mts",
@@ -109,15 +99,11 @@
   },
   "homepage": "https://github.com/react-grid-layout/react-grid-layout",
   "dependencies": {
-    "clsx": "^2.1.1",
-    "fast-equals": "^4.0.3",
     "react-draggable": "^4.4.6",
     "react-resizable": "^3.2.0"
   },
-  "_dependencyNotes": {
-    "fast-equals": "Bug in CRA5 causes fast-equals@5 to fail to import due to .cjs file. See https://github.com/react-grid-layout/react-grid-layout/issues/1904"
-  },
   "devDependencies": {
+    "fast-equals": "^4.0.3",
     "@babel/cli": "^7.28.6",
     "@babel/core": "^7.29.0",
     "@babel/plugin-transform-class-properties": "^7.28.6",
