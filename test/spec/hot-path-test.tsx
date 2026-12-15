@@ -3,6 +3,7 @@ import { render } from "@testing-library/react";
 import GridLayout from "../../src/react/components/GridLayout";
 import { verticalCompactor } from "../../src/core/compactors";
 import type { Compactor, Layout } from "../../src/core/types";
+import { deepEqual, indexById } from "../../src/react/utils";
 import { installGridGeometry } from "../golden-react/geometry";
 import { createPointer, resizeHandle } from "../golden-react/pointer";
 import { gridConfig } from "../golden-react/scenarioDefinitions";
@@ -135,5 +136,80 @@ describe("interaction hot path", () => {
 
     pointer.up();
     expect(grid.item("k7").style.width).toBe("100px");
+  });
+
+  it("does not cache a drag cell until compaction reaches a fixpoint", () => {
+    const start: Layout = [
+      { i: "0", x: 5, y: 2, w: 4, h: 1 },
+      { i: "1", x: 7, y: 3, w: 3, h: 1 },
+      { i: "2", x: 6, y: 0, w: 4, h: 2 }
+    ];
+    const placeholders: Array<[number, number]> = [];
+    const onDrag = jest.fn((_layout, _old, _next, placeholder) => {
+      if (placeholder) placeholders.push([placeholder.x, placeholder.y]);
+    });
+    const onDragStop = jest.fn();
+    const cfg = {
+      cols: 12,
+      rowHeight: 100,
+      margin: [0, 0] as const,
+      containerPadding: [0, 0] as const
+    };
+    const { container } = render(
+      <GridLayout
+        width={1200}
+        layout={start}
+        gridConfig={cfg}
+        compactor={verticalCompactor}
+        dragConfig={{ threshold: 0 }}
+        onDrag={onDrag}
+        onDragStop={onDragStop}
+      >
+        {start.map(l => (
+          <div key={l.i} data-item={l.i} />
+        ))}
+      </GridLayout>
+    );
+    const geometry = installGridGeometry(container, {
+      width: 1200,
+      height: 600
+    });
+    geometry.refresh();
+
+    const node = container.querySelector<HTMLElement>('[data-item="2"]')!;
+    const at = node.getBoundingClientRect();
+    const origin = { x: at.left + 20, y: at.top + 20 };
+    const pointer = createPointer();
+
+    pointer.down(node, origin);
+    // Drag "2" from (6, 0) to cell (4, 2), then move 1px inside (4, 2) three times.
+    pointer.move({ x: origin.x - 200, y: origin.y + 200 });
+    pointer.move({ x: origin.x - 199, y: origin.y + 200 });
+    pointer.move({ x: origin.x - 198, y: origin.y + 200 });
+    pointer.move({ x: origin.x - 197, y: origin.y + 200 });
+    pointer.up();
+
+    // Move 1 compacts "2" to (4, 1), not a fixpoint; move 2 settles to (4, 2).
+    expect(placeholders).toEqual([
+      [4, 1],
+      [4, 2],
+      [4, 2],
+      [4, 2]
+    ]);
+    const finalLayout = onDragStop.mock.calls[0][0] as Layout;
+    expect(finalLayout.find(l => l.i === "2")).toMatchObject({ x: 4, y: 2 });
+  });
+
+  it("keeps first item on duplicate ids and distinguishes Dates/RegExps in deepEqual", () => {
+    const first = { i: "dup", x: 0, y: 0, w: 1, h: 1 };
+    const second = { i: "dup", x: 3, y: 3, w: 2, h: 2 };
+    expect(indexById([first, second]).get("dup")).toBe(first);
+
+    expect(deepEqual(new Date(1000), new Date(2000))).toBe(false);
+    expect(deepEqual(new Date(1000), new Date(1000))).toBe(true);
+    expect(deepEqual(/a/g, /b/g)).toBe(false);
+    expect(deepEqual(/a/g, /a/g)).toBe(true);
+    expect(deepEqual(new Map([["a", 1]]), new Map([["b", 2]]))).toBe(false);
+    expect(deepEqual(new Set([1]), new Set([2]))).toBe(false);
   });
 });

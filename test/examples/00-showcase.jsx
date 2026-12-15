@@ -1,9 +1,9 @@
 import * as React from "react";
 import _ from "lodash";
-import Responsive from '../../src/legacy/ResponsiveReactGridLayout';
-import WidthProvider from '../../src/legacy/WidthProvider';
+import { Responsive } from "react-grid-layout";
+import withWidth from "./util/withWidth";
 
-const ResponsiveReactGridLayout = WidthProvider(Responsive);
+const ResponsiveReactGridLayout = withWidth(Responsive);
 
 const availableHandles = ["s", "w", "e", "n", "sw", "nw", "se", "ne"];
 

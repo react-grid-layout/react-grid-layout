@@ -1,8 +1,9 @@
 import React from "react";
 import _ from "lodash";
-import RGL, { WidthProvider } from "react-grid-layout";
+import RGL from "react-grid-layout";
+import withWidth from "./util/withWidth";
 
-const ReactGridLayout = WidthProvider(RGL);
+const ReactGridLayout = withWidth(RGL);
 
 /**
  * This layout demonstrates how to use the `onResize` handler to enforce a min/max width and height.

@@ -60,3 +60,39 @@ it("wraps past a billion-row static without visiting each row", () => {
   );
   expect(output[1]).toMatchObject({ x: 0, y: 1e9 });
 });
+
+it("terminates when colliding items approach Number.MAX_SAFE_INTEGER", () => {
+  const nearMax = Number.MAX_SAFE_INTEGER - 2;
+  const output = classicCompactor(HORIZONTAL).compact(
+    [
+      { i: "a", x: 0, y: nearMax, w: 2, h: 2 },
+      { i: "b", x: 0, y: nearMax, w: 2, h: 2 },
+      { i: "c", x: 0, y: nearMax, w: 2, h: 2 }
+    ],
+    2
+  );
+  expect(output).toHaveLength(3);
+});
+
+it("terminates on heights past 2^53 where steps - 1 === steps", () => {
+  const huge = classicCompactor(HORIZONTAL).compact(
+    [
+      { i: "wall", x: 0, y: 0, w: 2, h: 1e17, static: true },
+      { i: "a", x: 0, y: 0, w: 2, h: 1 }
+    ],
+    2
+  );
+  expect(huge[1]!.y).toBeGreaterThanOrEqual(1e17);
+
+  // Fractional blocker + y: Infinity pushing stop into the 2^53+ dead zone.
+  const fractional = classicCompactor(HORIZONTAL).compact(
+    [
+      { i: "0", x: 0, y: 8, w: 1.38, h: 2 ** 53, static: true },
+      { i: "5", x: 1.7, y: Infinity, w: 2.9, h: 1 },
+      { i: "6", x: 0, y: 7, w: 2, h: 2.91 }
+    ],
+    3
+  );
+  expect(fractional).toHaveLength(3);
+  expect(fractional[2]!.y).toBeGreaterThanOrEqual(2 ** 53 + 8);
+});

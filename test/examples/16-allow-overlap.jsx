@@ -1,8 +1,9 @@
 import React from "react";
 import _ from "lodash";
-import RGL, { WidthProvider } from "react-grid-layout";
+import RGL from "react-grid-layout";
+import withWidth from "./util/withWidth";
 
-const ReactGridLayout = WidthProvider(RGL);
+const ReactGridLayout = withWidth(RGL);
 
 export default class AllowOverlap extends React.PureComponent {
   static defaultProps = {

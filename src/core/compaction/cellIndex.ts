@@ -16,6 +16,8 @@ const MAX_LANES_PER_ITEM = 32;
 export function indexable(layout: Layout, cols: number): boolean {
   if (!Number.isInteger(cols) || cols < 1 || cols > MAX_COLUMNS) return false;
   const ids = new Set<string>();
+  let maxBottom = 0;
+  let totalH = 0;
   for (let i = 0; i < layout.length; i++) {
     const item = layout[i];
     if (item === undefined || ids.has(item.i)) return false;
@@ -26,7 +28,13 @@ export function indexable(layout: Layout, cols: number): boolean {
     if (x < 0 || y < 0 || w < 1 || h < 1) return false;
     // Horizontal wrap places items at cols - w, so w > cols goes negative.
     if (w > cols || x + w > MAX_COLUMNS) return false;
-    if (!Number.isSafeInteger(y + h)) return false;
+    const itemBottom = y + h;
+    if (!Number.isSafeInteger(itemBottom)) return false;
+    if (itemBottom > maxBottom) maxBottom = itemBottom;
+    totalH += h;
+    // Compaction can push items down by up to their stacked heights; stay
+    // inside safe integers so lane loops (`unit++`) always advance.
+    if (!Number.isSafeInteger(maxBottom + 2 * totalH)) return false;
   }
   return true;
 }
@@ -78,10 +86,11 @@ export class LaneIndex {
     const item = this.items[index]!;
     const { pos, cross, crossSize } = this.axis;
     for (let unit = item[cross]; unit < item[cross] + item[crossSize]; unit++) {
-      const lane = this.lanes.get(unit)!;
+      const lane = this.lanes.get(unit);
+      if (lane === undefined) continue;
       let k = this.lowerBound(lane, item[pos]);
-      while (lane[k] !== index) k++;
-      lane.splice(k, 1);
+      while (k < lane.length && lane[k] !== index) k++;
+      if (k < lane.length) lane.splice(k, 1);
     }
   }
 

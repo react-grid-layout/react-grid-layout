@@ -1,7 +1,8 @@
 import React from "react";
 import _ from "lodash";
-import { Responsive, WidthProvider } from "react-grid-layout";
-const ResponsiveReactGridLayout = WidthProvider(Responsive);
+import { Responsive } from "react-grid-layout";
+import withWidth from "./util/withWidth";
+const ResponsiveReactGridLayout = withWidth(Responsive);
 
 export default class DragFromOutsideLayout extends React.Component {
   static defaultProps = {

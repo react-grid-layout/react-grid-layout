@@ -31,7 +31,19 @@ const hasOwn = (o: object, key: string) =>
 export function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b || (a !== a && b !== b)) return true;
   if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const tag = Object.prototype.toString.call(a);
+  if (tag !== Object.prototype.toString.call(b)) return false;
+  if (a instanceof Date) return Object.is(a.getTime(), (b as Date).getTime());
+  if (a instanceof RegExp)
+    return a.source === (b as RegExp).source && a.flags === (b as RegExp).flags;
+  if (tag === "[object Map]" || tag === "[object Set]") return false;
+  if (
+    tag === "[object Number]" ||
+    tag === "[object String]" ||
+    tag === "[object Boolean]"
+  ) {
+    return a.valueOf() === b.valueOf();
+  }
   const keys = Object.keys(a);
   if (keys.length !== Object.keys(b).length) return false;
   return keys.every(

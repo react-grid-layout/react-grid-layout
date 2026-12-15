@@ -14,42 +14,28 @@ import ResizableLayout from "../examples/17-resizable-handles";
 import { absoluteStrategy } from "../../src/core/position";
 import deepFreeze from "../util/deepFreeze";
 
-// 00-showcase imports the removed v1 wrapper paths directly.
-jest.mock(
-  "../../src/legacy/ResponsiveReactGridLayout",
-  () => ({
-    __esModule: true,
-    default: require("./helpers/v1Props").ResponsiveReactGridLayout
-  }),
-  { virtual: true }
-);
-jest.mock(
-  "../../src/legacy/WidthProvider",
-  () => ({
-    __esModule: true,
-    default: require("./helpers/v1Props").WidthProvider
-  }),
-  { virtual: true }
-);
-
-// The examples import the package name; resolve it to the v3 components behind
-// the flat-prop adapter these tests are written in.
+// Examples import from "react-grid-layout"; resolve to the real v3 exports.
 jest.mock("react-grid-layout", () => {
-  const React = require("react");
-  const adapter = require("./helpers/v1Props");
-  const mod = props => React.createElement(adapter.ReactGridLayout, props);
-  mod.Responsive = adapter.ResponsiveReactGridLayout;
-  mod.WidthProvider = adapter.WidthProvider;
-  mod.useContainerWidth =
-    require("../../src/react/hooks/useContainerWidth").useContainerWidth;
-  mod.GridLayout = require("../../src/react/components/GridLayout").GridLayout;
-  mod.ResponsiveGridLayout =
-    require("../../src/react/components/ResponsiveGridLayout").ResponsiveGridLayout;
-  return Object.assign(
-    mod,
+  const { GridLayout } = require("../../src/react/components/GridLayout");
+  const {
+    ResponsiveGridLayout
+  } = require("../../src/react/components/ResponsiveGridLayout");
+  const mod = Object.assign(
+    props => require("react").createElement(GridLayout, props),
+    {
+      default: GridLayout,
+      GridLayout,
+      ReactGridLayout: GridLayout,
+      Responsive: ResponsiveGridLayout,
+      ResponsiveGridLayout,
+      useContainerWidth: require("../../src/react/hooks/useContainerWidth")
+        .useContainerWidth
+    },
     require("../../src/core/constraints"),
-    require("../../src/core/compactors")
+    require("../../src/core/compactors"),
+    require("../../src/core/position")
   );
+  return Object.assign(mod, { __esModule: true });
 });
 import { dropExternal } from "../golden-react/drop";
 

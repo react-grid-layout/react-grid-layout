@@ -68,10 +68,6 @@ const sourceConfig = {
         __dirname,
         "../../src/core/index.ts"
       ),
-      "react-grid-layout/legacy$": path.resolve(
-        __dirname,
-        "../../src/legacy/index.ts"
-      ),
       "react-grid-layout/extras$": path.resolve(
         __dirname,
         "../../src/extras/index.ts"

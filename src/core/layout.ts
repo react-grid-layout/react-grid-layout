@@ -96,13 +96,14 @@ export function withLayoutItem(
 
 /** Preserve the rounding of repeated y++ while skipping whole unit ranges. */
 export function advanceRows(y: number, steps: number): number {
-  if (Number.isInteger(y)) return y + steps;
+  if (Number.isInteger(y) || !Number.isFinite(steps)) return y + steps;
   if (y < 0) {
     const advance = Math.min(steps, Math.ceil(-y));
     y += advance;
     steps -= advance;
   }
   while (steps > 0) {
+    if (Number.isInteger(y)) return y + steps;
     const boundary = y < 1 ? 1 : 2 ** (Math.floor(Math.log2(y)) + 1);
     const withinRange = Math.min(steps, Math.ceil(boundary - y) - 1);
     if (withinRange > 0) {

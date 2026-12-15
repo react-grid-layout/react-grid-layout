@@ -146,8 +146,10 @@ function rowPast(y: number, blocker: LayoutItem): number {
   const end = blocker.y + blocker.h;
   let steps = Math.max(1, Math.ceil(end - y));
   // ceil subtracts in floating point and can land a sample late (2.7 - 1.7 > 1).
-  while (steps > 1 && advanceRows(y, steps - 1) >= end) steps--;
-  return advanceRows(y, steps);
+  while (steps > 1 && steps - 1 < steps && advanceRows(y, steps - 1) >= end)
+    steps--;
+  const next = advanceRows(y, steps);
+  return next > y ? next : end;
 }
 
 /**
@@ -187,21 +189,30 @@ function wrapOverflow(
 ): void {
   if (!(item.x + item.w > cols)) return;
   item.x = cols - item.w;
+  const prevY = item.y;
   item.y++;
 
   // A row where the item still collides, and can push nothing, would only wrap
   // again: jump past the blocker. Without this, work grows with row distance.
   let blocker = firstCollision(compareWith, item, placed);
   if (blocker !== undefined) {
-    const stop = pushRow(context, item);
+    const rawStop = pushRow(context, item);
+    // Above 2^53, y++ cannot advance by 1, so stopping short of rowPast stalls.
+    const stop = rawStop + 1 > rawStop ? rawStop : Infinity;
     while (
       blocker !== undefined &&
       item.y < stop &&
       blocker.x + blocker.w + item.w > cols
     ) {
-      item.y = Math.min(stop, rowPast(item.y, blocker));
+      const next = Math.min(stop, rowPast(item.y, blocker));
+      if (!(next > item.y)) break;
+      item.y = next;
       blocker = firstCollision(compareWith, item, placed);
     }
+  }
+  if (item.y === prevY && blocker !== undefined) {
+    const past = rowPast(item.y, blocker);
+    if (past > item.y) item.y = past;
   }
   moveTowardOrigin(compareWith, item, HORIZONTAL, placed);
 }

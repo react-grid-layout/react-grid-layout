@@ -73,19 +73,17 @@ describe("React lifecycle golden traces", () => {
     finish(fixture, "controlled-layout-between-drags");
   });
 
-  for (const variant of [free]) {
-    it(`initializes uncontrolled data-grid children and retains movement (${variant.name})`, () => {
-      const fixture = mountGrid({
-        variant,
-        props: { layout: undefined },
-        children: dataChildren(pair)
-      });
-      drag(fixture, "a", [[110, 100]]);
-      fixture.rerenderProps({ className: "parent-rerender" });
-      drag(fixture, "a", [[110, 0]]);
-      finish(fixture, "uncontrolled-data-grid");
+  it(`initializes uncontrolled data-grid children and retains movement (${free.name})`, () => {
+    const fixture = mountGrid({
+      variant: free,
+      props: { layout: undefined },
+      children: dataChildren(pair)
     });
-  }
+    drag(fixture, "a", [[110, 100]]);
+    fixture.rerenderProps({ className: "parent-rerender" });
+    drag(fixture, "a", [[110, 0]]);
+    finish(fixture, "uncontrolled-data-grid");
+  });
 
   it("synchronizes added, removed and reordered child keys", () => {
     const fixture = mountGrid({ variant: free, layout: pair });
@@ -125,30 +123,30 @@ describe("React lifecycle golden traces", () => {
     );
   });
 
-  for (const variant of [free]) {
-    it(`bounds an item when nonresponsive cols shrink (${variant.name})`, () => {
-      const fixture = mountGrid({
-        variant,
-        layout: [{ i: "a", x: 5, y: 0, w: 1, h: 1 }]
-      });
-      fixture.rerenderProps({ gridConfig: { ...gridConfig, cols: 3 } });
-      expect(fixture.item("a").style.transform).toBe("translate(400px,0px)");
-      // x=5 is outside the new three-column input bounds.
-      finish(fixture, "cols-no-resync");
+  it(`bounds an item when nonresponsive cols shrink (${free.name})`, () => {
+    const fixture = mountGrid({
+      variant: free,
+      layout: [{ i: "a", x: 5, y: 0, w: 1, h: 1 }]
     });
-  }
+    fixture.rerenderProps({ gridConfig: { ...gridConfig, cols: 3 } });
+    expect(fixture.item("a").style.transform).toBe("translate(400px,0px)");
+    // x=5 is outside the new three-column input bounds.
+    finish(fixture, "cols-no-resync");
+  });
 
-  for (const variant of [free]) {
-    it(`walks Responsive widths within and across breakpoints (${variant.name})`, () => {
-      const fixture = mountGrid({ variant, layout: pair, responsive: true });
-      fixture.rerenderProps({ width: 550 });
-      fixture.rerenderProps({ width: 300 });
-      drag(fixture, "a", [[110, 100]]);
-      fixture.rerenderProps({ width: 600 });
-      drag(fixture, "b", [[-110, 0]]);
-      finish(fixture, "responsive-breakpoint-roundtrip");
+  it(`walks Responsive widths within and across breakpoints (${free.name})`, () => {
+    const fixture = mountGrid({
+      variant: free,
+      layout: pair,
+      responsive: true
     });
-  }
+    fixture.rerenderProps({ width: 550 });
+    fixture.rerenderProps({ width: 300 });
+    drag(fixture, "a", [[110, 100]]);
+    fixture.rerenderProps({ width: 600 });
+    drag(fixture, "b", [[-110, 0]]);
+    finish(fixture, "responsive-breakpoint-roundtrip");
+  });
 
   it("crosses a Responsive breakpoint in the middle of a drag", () => {
     const fixture = mountGrid({
@@ -164,25 +162,23 @@ describe("React lifecycle golden traces", () => {
     finish(fixture, "responsive-breakpoint-mid-drag");
   });
 
-  for (const variant of [free]) {
-    it(`reseeds a generated Responsive layout from data-grid (${variant.name})`, () => {
-      const seeded: Layout = [{ i: "a", x: 0, y: 0, w: 4, h: 2 }];
-      const fixture = mountGrid({
-        variant,
-        responsive: true,
-        props: {
-          width: 300,
-          layouts: { sm: [{ ...seeded[0], w: 2 }] }
-        },
-        children: dataChildren(seeded)
-      });
-      fixture.rerenderProps({ width: 600 });
-      fixture.rerenderProps({ width: 300 });
-      fixture.rerenderProps({ width: 600 });
-      expect(fixture.item("a").style.width).toBe("400px");
-      finish(fixture, "responsive-generated-data-grid");
+  it(`reseeds a generated Responsive layout from data-grid (${free.name})`, () => {
+    const seeded: Layout = [{ i: "a", x: 0, y: 0, w: 4, h: 2 }];
+    const fixture = mountGrid({
+      variant: free,
+      responsive: true,
+      props: {
+        width: 300,
+        layouts: { sm: [{ ...seeded[0], w: 2 }] }
+      },
+      children: dataChildren(seeded)
     });
-  }
+    fixture.rerenderProps({ width: 600 });
+    fixture.rerenderProps({ width: 300 });
+    fixture.rerenderProps({ width: 600 });
+    expect(fixture.item("a").style.width).toBe("400px");
+    finish(fixture, "responsive-generated-data-grid");
+  });
 
   for (const responsive of [false, true]) {
     const name = responsive ? "v2-responsive" : "v2-rgl";

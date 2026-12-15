@@ -93,7 +93,7 @@ export interface GridLayoutProps {
 }
 
 /** Internal: a wrapper passes its warning scope so the grid warns once. */
-type CoreProps = GridLayoutProps & { warnScope?: object };
+type CoreProps = GridLayoutProps & { warnScope: object };
 
 const noop = () => {};
 const layoutClassName = "react-grid-layout";
@@ -177,6 +177,39 @@ function reboundLayout(
   return boundLayoutInput(merged, { cols, maxRows }, noWarnings);
 }
 
+/** Fast fixpoint check: drag/resize + compact only change geometry and moved. */
+function samePositions(a: Layout, b: Layout): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let n = 0; n < a.length; n++) {
+    const x = a[n]!;
+    const y = b[n]!;
+    if (
+      x.i !== y.i ||
+      x.x !== y.x ||
+      x.y !== y.y ||
+      x.w !== y.w ||
+      x.h !== y.h ||
+      Boolean(x.moved) !== Boolean(y.moved) ||
+      Boolean(x.static) !== Boolean(y.static)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function samePlaceholder(a: LayoutItem | null, b: LayoutItem): boolean {
+  return (
+    a !== null &&
+    a.i === b.i &&
+    a.x === b.x &&
+    a.y === b.y &&
+    a.w === b.w &&
+    a.h === b.h
+  );
+}
+
 interface Settled {
   key: string;
   layout: Layout;
@@ -205,12 +238,9 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     onResize: onResizeProp = noop,
     onResizeStop: onResizeStopProp = noop,
     onDrop: onDropProp = noop,
-    onDropDragOver: onDropDragOverProp = noop
+    onDropDragOver: onDropDragOverProp = noop,
+    warnScope
   } = props;
-
-  // RGL_W002/W007 warn once per grid; a wrapper shares its scope.
-  const ownWarnScope = useWarningScope();
-  const warnScope = props.warnScope ?? ownWarnScope;
 
   const { cols, rowHeight, maxRows, margin, containerPadding } = useConfig(
     defaultGridConfig,
@@ -309,6 +339,8 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   const layoutMap = useMemo(() => indexById(layout), [layout]);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
+  const activeDragRef = useRef<LayoutItem | null>(activeDrag);
+  activeDragRef.current = activeDrag;
   const layoutMapRef = useRef(layoutMap);
   layoutMapRef.current = layoutMap;
   const droppingPositionRef = useRef(droppingPosition);
@@ -427,7 +459,9 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
       settledRef.current = null;
       oldDragItemRef.current = cloneLayoutItem(l);
-      setActiveDrag({ w: l.w, h: l.h, x: l.x, y: l.y, i });
+      const startPlaceholder = { w: l.w, h: l.h, x: l.x, y: l.y, i };
+      activeDragRef.current = startPlaceholder;
+      setActiveDrag(startPlaceholder);
       onDragStartProp(layoutRef.current, l, l, null, data.e, data.node);
     },
     [onDragStartProp]
@@ -460,13 +494,30 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
       onDragProp(newLayout, oldItem, moved, placeholder, e, node);
 
-      settledRef.current = {
-        key,
-        layout: compacted,
-        newLayout,
-        moved,
-        placeholder
-      };
+      // Cache only a true fixpoint: when compacted matches currentLayout,
+      // repeating the same cell produces the exact same result.
+      if (samePositions(compacted, currentLayout)) {
+        if (samePlaceholder(activeDragRef.current, placeholder)) {
+          settledRef.current = {
+            key,
+            layout: currentLayout,
+            newLayout,
+            moved,
+            placeholder
+          };
+          return;
+        }
+        settledRef.current = {
+          key,
+          layout: compacted,
+          newLayout,
+          moved,
+          placeholder
+        };
+      } else {
+        settledRef.current = null;
+      }
+      activeDragRef.current = placeholder;
       setLayout(compacted);
       setActiveDrag(placeholder);
     }
@@ -486,6 +537,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
       settledRef.current = null;
       oldDragItemRef.current = null;
+      activeDragRef.current = null;
       setActiveDrag(null);
       setLayout(finalLayout);
       notifyLayoutChange(finalLayout);
@@ -572,13 +624,28 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       const resized = compacted.find(it => it.i === i);
       if (resized && isNorth(handle)) (resized as Mutable<LayoutItem>).y = my;
 
-      settledRef.current = {
-        key,
-        layout: compacted,
-        newLayout: finalLayout,
-        moved,
-        placeholder
-      };
+      if (samePositions(compacted, currentLayout)) {
+        if (samePlaceholder(activeDragRef.current, placeholder)) {
+          settledRef.current = {
+            key,
+            layout: currentLayout,
+            newLayout: finalLayout,
+            moved,
+            placeholder
+          };
+          return;
+        }
+        settledRef.current = {
+          key,
+          layout: compacted,
+          newLayout: finalLayout,
+          moved,
+          placeholder
+        };
+      } else {
+        settledRef.current = null;
+      }
+      activeDragRef.current = placeholder;
       setLayout(compacted);
       setActiveDrag(placeholder);
     }
@@ -599,6 +666,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
       settledRef.current = null;
       oldResizeItemRef.current = null;
+      activeDragRef.current = null;
       setActiveDrag(null);
       setResizing(false);
       setLayout(finalLayout);
@@ -671,6 +739,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       setLayout(next);
     }
     setDroppingDOMNode(null);
+    activeDragRef.current = null;
     setActiveDrag(null);
     setDroppingPosition(undefined);
   }, [droppingItem.i, cols, compactor]);
