@@ -153,11 +153,7 @@ const authoredLayouts = new WeakMap<Layout, Layout>();
 const authoredLayout = (layout: Layout): Layout =>
   authoredLayouts.get(layout) ?? layout;
 
-/**
- * Re-bound the grid's layout for new bounds: positions and sizes stay the
- * user's edits, min/max come from where the item was authored (props layout,
- * else data-grid), so a larger grid restores what a smaller one clamped.
- */
+/** Keeps the user's edits, restores authored min/max, then bounds to new cols. */
 function reboundLayout(
   state: Layout,
   props: Layout,
@@ -181,7 +177,6 @@ function reboundLayout(
   return boundLayoutInput(merged, { cols, maxRows }, false);
 }
 
-/** What the last drag or resize event produced, to answer a repeat of it. */
 interface Settled {
   key: string;
   layout: Layout;
@@ -305,10 +300,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   const settledRef = useRef<Settled | null>(null);
   const dragEnterCounterRef = useRef(0);
   const prevLayoutRef = useRef<Layout>(layout);
-  const prevPropsLayoutRef = useRef<Layout>(propsLayout);
-  const prevChildrenRef = useRef<React.ReactNode>(children);
-  const prevBoundsRef = useRef({ cols, maxRows });
-  const prevCompactorRef = useRef<Compactor>(compactor);
+  const prevRef = useRef({ propsLayout, children, cols, maxRows, compactor });
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
   const touchIdRef = useRef<number | null>(null);
 
@@ -358,18 +350,17 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   useEffect(() => {
     if (activeDrag || droppingDOMNode) return;
 
+    const prev = prevRef.current;
     const layoutChanged = !deepEqual(
       authoredLayout(propsLayout),
-      authoredLayout(prevPropsLayoutRef.current)
+      authoredLayout(prev.propsLayout)
     );
-    const boundsChanged =
-      cols !== prevBoundsRef.current.cols ||
-      maxRows !== prevBoundsRef.current.maxRows;
+    const boundsChanged = cols !== prev.cols || maxRows !== prev.maxRows;
     if (
       layoutChanged ||
       boundsChanged ||
-      !childrenEqual(children, prevChildrenRef.current) ||
-      !sameCompactor(compactor, prevCompactorRef.current)
+      !childrenEqual(children, prev.children) ||
+      !sameCompactor(compactor, prev.compactor)
     ) {
       const base = layoutChanged
         ? propsLayout
@@ -388,10 +379,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       if (!deepEqual(next, layout)) setLayout(next);
     }
 
-    prevBoundsRef.current = { cols, maxRows };
-    prevPropsLayoutRef.current = propsLayout;
-    prevChildrenRef.current = children;
-    prevCompactorRef.current = compactor;
+    prevRef.current = { propsLayout, children, cols, maxRows, compactor };
   }, [
     warnScope,
     propsLayout,
