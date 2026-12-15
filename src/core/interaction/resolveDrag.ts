@@ -15,10 +15,8 @@ function shallowEqual(a: LayoutItem, b: LayoutItem): boolean {
 }
 
 /**
- * Run a drag move without writing `layout` or `l`. Items are copied on first
- * write, so untouched items keep their identity, and a rejected move that
- * changed nothing returns `layout` itself. A detached copy of a layout item
- * stands for that item, matched by id (C-B16).
+ * Drag move that copies items on first write instead of writing `layout` or
+ * `l`. A detached copy of a layout item stands for it, matched by id (C-B16).
  */
 export function moveWithoutMutation(
   compactType: CompactType,
@@ -37,7 +35,6 @@ export function moveWithoutMutation(
   if (entry.static && entry.isDraggable !== true) return [...layout];
   if (entry.y === y && entry.x === x) return [...layout];
 
-  // slice() keeps holes and repeated references.
   const working = layout.slice();
   const originals = new Map<LayoutItem, LayoutItem>();
   const result = new DragResolver(compactType, originals).move(
