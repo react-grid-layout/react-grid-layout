@@ -452,6 +452,34 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     // oxlint-disable-next-line react/exhaustive-deps
   }, [layout, rowHeight, margin, containerPadding]);
 
+  // Cache only a true fixpoint: when compacted matches currentLayout,
+  // repeating the same cell produces the exact same result.
+  const commitGesture = (
+    key: string,
+    currentLayout: Layout,
+    compacted: Layout,
+    newLayout: Layout,
+    moved: LayoutItem,
+    placeholder: LayoutItem
+  ) => {
+    if (samePositions(compacted, currentLayout)) {
+      const unchanged = samePlaceholder(activeDragRef.current, placeholder);
+      settledRef.current = {
+        key,
+        layout: unchanged ? currentLayout : compacted,
+        newLayout,
+        moved,
+        placeholder
+      };
+      if (unchanged) return;
+    } else {
+      settledRef.current = null;
+    }
+    activeDragRef.current = placeholder;
+    setLayout(compacted);
+    setActiveDrag(placeholder);
+  };
+
   const onDragStart = useCallback(
     (i: string, _x: number, _y: number, data: GridDragEvent) => {
       const l = layoutMapRef.current.get(i);
@@ -493,33 +521,14 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       const moved = movedItem(currentLayout, newLayout, l);
 
       onDragProp(newLayout, oldItem, moved, placeholder, e, node);
-
-      // Cache only a true fixpoint: when compacted matches currentLayout,
-      // repeating the same cell produces the exact same result.
-      if (samePositions(compacted, currentLayout)) {
-        if (samePlaceholder(activeDragRef.current, placeholder)) {
-          settledRef.current = {
-            key,
-            layout: currentLayout,
-            newLayout,
-            moved,
-            placeholder
-          };
-          return;
-        }
-        settledRef.current = {
-          key,
-          layout: compacted,
-          newLayout,
-          moved,
-          placeholder
-        };
-      } else {
-        settledRef.current = null;
-      }
-      activeDragRef.current = placeholder;
-      setLayout(compacted);
-      setActiveDrag(placeholder);
+      commitGesture(
+        key,
+        currentLayout,
+        compacted,
+        newLayout,
+        moved,
+        placeholder
+      );
     }
   );
 
@@ -624,30 +633,14 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       const resized = compacted.find(it => it.i === i);
       if (resized && isNorth(handle)) (resized as Mutable<LayoutItem>).y = my;
 
-      if (samePositions(compacted, currentLayout)) {
-        if (samePlaceholder(activeDragRef.current, placeholder)) {
-          settledRef.current = {
-            key,
-            layout: currentLayout,
-            newLayout: finalLayout,
-            moved,
-            placeholder
-          };
-          return;
-        }
-        settledRef.current = {
-          key,
-          layout: compacted,
-          newLayout: finalLayout,
-          moved,
-          placeholder
-        };
-      } else {
-        settledRef.current = null;
-      }
-      activeDragRef.current = placeholder;
-      setLayout(compacted);
-      setActiveDrag(placeholder);
+      commitGesture(
+        key,
+        currentLayout,
+        compacted,
+        finalLayout,
+        moved,
+        placeholder
+      );
     }
   );
 

@@ -1,7 +1,11 @@
 import React from "react";
 import { render } from "@testing-library/react";
 import GridLayout from "../../src/react/components/GridLayout";
-import { verticalCompactor } from "../../src/core/compactors";
+import {
+  horizontalCompactor,
+  noCompactor,
+  verticalCompactor
+} from "../../src/core/compactors";
 import type { Compactor, Layout } from "../../src/core/types";
 import { deepEqual, indexById } from "../../src/react/utils";
 import { installGridGeometry } from "../golden-react/geometry";
@@ -198,6 +202,108 @@ describe("interaction hot path", () => {
     ]);
     const finalLayout = onDragStop.mock.calls[0][0] as Layout;
     expect(finalLayout.find(l => l.i === "2")).toMatchObject({ x: 4, y: 2 });
+  });
+
+  it("does not cache a west resize until horizontal compaction settles", () => {
+    const start: Layout = [{ i: "a", x: 0, y: 0, w: 3, h: 1 }];
+    const seen: string[] = [];
+    const { container } = render(
+      <GridLayout
+        width={1200}
+        layout={start}
+        gridConfig={{
+          cols: 12,
+          rowHeight: 100,
+          margin: [0, 0],
+          containerPadding: [0, 0]
+        }}
+        compactor={horizontalCompactor}
+        resizeConfig={{ handles: ["w"] }}
+        onResize={(_layout, _old, item, placeholder) =>
+          seen.push(`item ${item!.x},${item!.w} placeholder ${placeholder!.x}`)
+        }
+      >
+        <div key="a" data-item="a" />
+      </GridLayout>
+    );
+    installGridGeometry(container, { width: 1200, height: 600 }).refresh();
+    const handle = resizeHandle(container, "a", "w");
+    const at = handle.getBoundingClientRect();
+    const origin = { x: at.left + 2, y: at.top + 2 };
+    const pointer = createPointer();
+
+    pointer.down(handle, origin);
+    pointer.move({ x: origin.x + 100, y: origin.y });
+    pointer.move({ x: origin.x + 101, y: origin.y });
+    pointer.move({ x: origin.x + 102, y: origin.y });
+    const shown = container.querySelector<HTMLElement>(
+      ".react-grid-placeholder"
+    )!.style.transform;
+    pointer.up();
+
+    expect(seen).toEqual([
+      "item 1,2 placeholder 1",
+      "item 0,2 placeholder 0",
+      "item 0,2 placeholder 0"
+    ]);
+    expect(shown).toBe("translate(0px,0px)");
+  });
+
+  it("recomputes y-only non-fixpoint drags when repeated inside one cell", () => {
+    const start: Layout = [
+      { i: "0", x: 2, y: 4, w: 2, h: 3 },
+      { i: "1", x: 6, y: 6, w: 4, h: 3 }
+    ];
+    const steps: string[] = [];
+    const { container } = render(
+      <GridLayout
+        width={1200}
+        layout={start}
+        gridConfig={{
+          cols: 12,
+          rowHeight: 100,
+          margin: [0, 0],
+          containerPadding: [0, 0]
+        }}
+        compactor={noCompactor}
+        dragConfig={{ threshold: 0 }}
+        onDrag={(layout, _old, _next, placeholder) => {
+          const other = layout.find(l => l.i === "0")!;
+          steps.push(
+            `0@${other.x},${other.y} ph@${placeholder!.x},${placeholder!.y}`
+          );
+        }}
+      >
+        {start.map(l => (
+          <div key={l.i} data-item={l.i} />
+        ))}
+      </GridLayout>
+    );
+    installGridGeometry(container, { width: 1200, height: 1200 }).refresh();
+    const node = container.querySelector<HTMLElement>('[data-item="1"]')!;
+    const at = node.getBoundingClientRect();
+    const origin = { x: at.left + 20, y: at.top + 20 };
+    const pointer = createPointer();
+
+    pointer.down(node, origin);
+    // Drag "1" from (6, 6) to (0, 5), then repeat inside (0, 5).
+    pointer.move({ x: origin.x - 600, y: origin.y - 100 });
+    pointer.move({ x: origin.x - 599, y: origin.y - 100 });
+    pointer.move({ x: origin.x - 598, y: origin.y - 100 });
+    pointer.move({ x: origin.x - 597, y: origin.y - 100 });
+    const shown = container.querySelector<HTMLElement>(
+      ".react-grid-placeholder"
+    )!.style.transform;
+    pointer.up();
+
+    // Only y coordinates change across repeats until both item and placeholder settle.
+    expect(steps).toEqual([
+      "0@2,7 ph@0,4",
+      "0@2,10 ph@0,7",
+      "0@2,10 ph@0,5",
+      "0@2,10 ph@0,5"
+    ]);
+    expect(shown).toBe("translate(0px,500px)");
   });
 
   it("keeps first item on duplicate ids and distinguishes Dates/RegExps in deepEqual", () => {
