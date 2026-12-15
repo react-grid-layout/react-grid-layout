@@ -173,8 +173,8 @@ function reboundLayout(
     const { minW, maxW, minH, maxH } = authored;
     return { ...item, minW, maxW, minH, maxH };
   });
-  // The wrapper already warned for the props layout at these bounds.
-  return boundLayoutInput(merged, { cols, maxRows }, false);
+  const noWarnings = false;
+  return boundLayoutInput(merged, { cols, maxRows }, noWarnings);
 }
 
 interface Settled {
