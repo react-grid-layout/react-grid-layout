@@ -757,13 +757,15 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   ) => {
     const { newDroppingPosition, calculatedXY } = computeDropPosition({
       ...geometry,
-      ...point,
-      ...offset,
+      clientX: point.clientX,
+      clientY: point.clientY,
+      dragOffsetX: offset?.dragOffsetX,
+      dragOffsetY: offset?.dragOffsetY,
       gridElement,
       droppingItem: item,
       event,
       transformScale
-    } as Parameters<typeof computeDropPosition>[0]);
+    });
     placeDroppingItem(
       item,
       newDroppingPosition,
