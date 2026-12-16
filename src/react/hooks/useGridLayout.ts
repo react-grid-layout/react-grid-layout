@@ -12,7 +12,12 @@ import {
   bottom,
   getLayoutItem
 } from "../../core/layout.js";
-import { moveWithoutMutation } from "../../core/interaction/resolveDrag.js";
+import {
+  createHorizontalDragBase,
+  moveWithoutMutation,
+  resolveHorizontalDrag,
+  type HorizontalDragBase
+} from "../../core/interaction/resolveDrag.js";
 import { boundLayoutInput } from "../../core/validation.js";
 import { verticalCompactor } from "../../core/compactors.js";
 import { deepEqual } from "../utils.js";
@@ -98,6 +103,7 @@ export function useGridLayout({
   compactor = verticalCompactor
 }: UseGridLayoutOptions): UseGridLayoutResult {
   const isDraggingRef = useRef(false);
+  const horizontalDragBaseRef = useRef<HorizontalDragBase | null>(null);
   // RGL_W002/W007 warn once per hook instance, not per setLayout or drop.
   const warnScope = useRef({}).current;
 
@@ -137,8 +143,16 @@ export function useGridLayout({
     onLayoutChange?.(layout);
   }, [layout, onLayoutChange]);
 
+  useEffect(() => {
+    horizontalDragBaseRef.current = null;
+  }, [compactor, cols, preventCollision]);
+
   const moveAndCompact = useCallback(
     (itemId: string, x: number, y: number): Layout | null => {
+      const hBase = horizontalDragBaseRef.current;
+      if (hBase && hBase.oldItem.i === itemId) {
+        return resolveHorizontalDrag(hBase, x, y, compactor, cols).compacted;
+      }
       const item = getLayoutItem(layout, itemId);
       if (!item) return null;
       const moved = moveWithoutMutation(
@@ -161,6 +175,16 @@ export function useGridLayout({
       const item = getLayoutItem(layout, itemId);
       if (!item) return null;
       isDraggingRef.current = true;
+      horizontalDragBaseRef.current =
+        compactor.type === "horizontal"
+          ? createHorizontalDragBase(
+              layout,
+              item,
+              compactor,
+              cols,
+              preventCollision
+            )
+          : null;
       const activeDrag = {
         ...cloneLayoutItem(item),
         x,
@@ -175,7 +199,7 @@ export function useGridLayout({
       });
       return activeDrag;
     },
-    [layout]
+    [layout, compactor, cols, preventCollision]
   );
 
   const onDrag = useCallback<Move>(
@@ -194,6 +218,7 @@ export function useGridLayout({
   const onDragStop = useCallback<Move>(
     (id, x, y) => {
       const compacted = moveAndCompact(id, x, y);
+      horizontalDragBaseRef.current = null;
       if (!compacted) return;
       isDraggingRef.current = false;
       setDragState(IDLE_DRAG);
