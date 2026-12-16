@@ -389,25 +389,21 @@ describe("external drop pipeline", () => {
 });
 
 describe("bounded probes of known bugs", () => {
-  it("pins touchcancel leaving the internal drag active", () => {
+  it("ends the internal drag on touchcancel", () => {
     const f = mountGrid({ variant: { name: "touch", compact: null } });
     const pointer = createPointer({ kind: "touch", step: f.step });
     pointer.down(f.item("a"), { x: 20, y: 20 });
     pointer.move({ x: 130, y: 20 });
     pointer.cancel();
     expect(f.item("a").classList.contains("react-draggable-dragging")).toBe(
-      true
+      false
     );
     expect(
       f.recorder.trace
         .flatMap(frame => frame.callbacks)
         .filter(cb => cb.name === "onDragStop")
-    ).toHaveLength(0);
-    finish(
-      "internal-touch-cancel",
-      f,
-      "touch-cancel-no-stop: react-draggable ignores touchcancel, leaving the item dragging until unmount"
-    );
+    ).toHaveLength(1);
+    finish("internal-touch-cancel", f);
   });
 
   it("stops the edge-scroll rAF loop when an item unmounts during drag", () => {

@@ -1,5 +1,34 @@
 # Changelog
 
+## 3.0.0 (Dec 15, 2026)
+
+Cuts `src/` by 43% (11,797 -> 6,674 lines), drops legacy wrappers and third-party runtime dependencies (`clsx`, runtime `fast-equals`), eliminates React renders on sub-cell drags, and cuts wrap-heavy horizontal compaction collision checks by 102x. ([#2377](https://github.com/react-grid-layout/react-grid-layout/pull/2377))
+
+### Breaking Changes
+
+- **Removed `react-grid-layout/legacy` (`src/legacy/`)**: Migrate to `GridLayout` / `Responsive` with v2/v3 config props (`gridConfig`, `dragConfig`, `resizeConfig`, `dropConfig`, `compactor`, `positionStrategy`).
+- **Removed `WidthProvider` HOC**: Use the `useContainerWidth` hook instead.
+- **Removed `GridItem` public export** and runtime `deprecations.ts` warnings.
+- **Removed runtime `clsx` and `fast-equals` dependencies**; bumped `react-draggable` and `react-resizable` dependencies to `^5.0.0`.
+
+### Performance
+
+- **Zero-render sub-cell drags**: `GridItem` paints drag/resize coordinates directly onto the DOM node and reconciles back to React on stop; `GridLayout` gates sub-cell repeats on a layout fixpoint (`samePositions`), dropping 2,000-item sub-cell drag renders from `10/10/10` to `0/0/0`.
+- **O(1) item lookup**: Replaced per-item `getLayoutItem()` linear scans with a memoized `Map<string, LayoutItem>` (`20,010,020 -> 0` loop iterations on 2,000-item drags, `2,001,000 -> 0` on parent re-renders).
+- **Spatial compaction & copy-on-write drag**: `LaneIndex` (for layouts of 32+ items, with plain scan below 32 items), blocker-jumping `wrapOverflow` (102x fewer collides on wrap-heavy horizontal compaction), and copy-on-write `moveWithoutMutation`. (supersedes [#2353](https://github.com/react-grid-layout/react-grid-layout/pull/2353), [#2365](https://github.com/react-grid-layout/react-grid-layout/pull/2365))
+
+### New Features & Bug Fixes
+
+- **placeholderProps**: Support `data-*` and `aria-*` attributes on the drag and resize placeholder (filtered at runtime). (supersedes [#2368](https://github.com/react-grid-layout/react-grid-layout/pull/2368), closes [#2366](https://github.com/react-grid-layout/react-grid-layout/issues/2366))
+- **Touch drag & external drop**: Follow the active finger across drag threshold, scaled positioning, and edge auto-scroll; stop auto-scroll on document `touchcancel`; read `Touch` prototype getters explicitly in `placeAt`. (supersedes [#2375](https://github.com/react-grid-layout/react-grid-layout/pull/2375), closes [#2374](https://github.com/react-grid-layout/react-grid-layout/issues/2374))
+- **Drag threshold**: Preserve sub-threshold pointer movement and keep pressed item size until threshold is crossed. (supersedes [#2363](https://github.com/react-grid-layout/react-grid-layout/pull/2363), [#2369](https://github.com/react-grid-layout/react-grid-layout/pull/2369), closes [#2354](https://github.com/react-grid-layout/react-grid-layout/issues/2354))
+- **Parent borders**: Exclude offset parent borders (`clientLeft`/`clientTop`) from drag start coordinates. (supersedes [#2356](https://github.com/react-grid-layout/react-grid-layout/pull/2356))
+- **Edge auto-scroll**: Support horizontally scrollable containers independently per axis. (supersedes [#2361](https://github.com/react-grid-layout/react-grid-layout/pull/2361))
+- **useResponsiveLayout**: Recalculate breakpoint/cols and reflow cached layouts when `breakpoints` or `cols` props change. (supersedes [#2360](https://github.com/react-grid-layout/react-grid-layout/pull/2360))
+- **useContainerWidth**: Measure content width on `box-sizing: border-box` containers (requiring `px` computed widths). (supersedes [#2359](https://github.com/react-grid-layout/react-grid-layout/pull/2359))
+- **Scaled external drops**: Unscale pointer offsets before resolving grid cell and placeholder coordinates. (supersedes [#2358](https://github.com/react-grid-layout/react-grid-layout/pull/2358))
+- **Responsive padding**: Preserve `null` entries in per-breakpoint `containerPadding` maps so they fall back to `margin`.
+
 ## 2.4.0 (Dec 1, 2026)
 
 No breaking changes. If you save layouts, read the first item under Bug Fixes: an item saved outside the current `cols` now moves inside the grid when it loads, and `onLayoutChange` reports it.
@@ -12,7 +41,6 @@ No breaking changes. If you save layouts, read the first item under Bug Fixes: a
 - **Warning codes**: Development warnings now end with a code such as `(RGL_W002)`, listed with its fix in [`docs/warnings.md`](docs/warnings.md). The one exception is `fastHorizontalCompactor`'s row-limit warning, which has no code and prints in production too, as before. Deprecation warnings and the intake warning `RGL_W002` fire once per grid instead of on every render or dragover, and none fire in production. `RGL_W002` fires only for out-of-bounds `x`, `y`, `w` or `h`, so feeding a responsive layout back from `onLayoutChange` stays quiet. A layout with two items that share an `i` now warns `RGL_W007`; collision checks treat them as one item, so both can land in the same cell. A droppable grid with an item whose id equals the dropping item's id warns `RGL_W018`: the drop pipeline removes that item whenever an external drag enters or leaves. [#2341](https://github.com/react-grid-layout/react-grid-layout/pull/2341)
 - **Core**: `assertLayoutStructure(layout, contextName?)` is exported from `react-grid-layout/core` and the root. It is `validateLayout` under a clearer name: the same checks, the same messages, and it throws. [#2341](https://github.com/react-grid-layout/react-grid-layout/pull/2341)
 - **DropConfig**: `dropConfig.defaultItem` accepts an optional `i`, the id of the dropped item, and any other layout field such as `minW`. With it, `dropConfig.defaultItem` covers everything `droppingItem` did. [#2341](https://github.com/react-grid-layout/react-grid-layout/pull/2341)
-- **placeholderProps**: `data-*` and ARIA attributes for the drag and resize placeholder. [#2368](https://github.com/react-grid-layout/react-grid-layout/pull/2368)
 
 ### Deprecations
 
@@ -64,19 +92,12 @@ The `/legacy` entry keeps `droppingItem`, `onDropDragOver` and `data-grid` and d
 - **Drop from outside**: Edge auto-scroll kept scrolling the container after an external drop. The dropping placeholder unmounts without an `onDragStop`, so the `requestAnimationFrame` loop was never stopped. It now stops when the item unmounts. [#2312](https://github.com/react-grid-layout/react-grid-layout/issues/2312), [#2314](https://github.com/react-grid-layout/react-grid-layout/pull/2314)
 - **Drop from outside**: Leaving the grid and re-entering before a render could bring back a stale dropping placeholder. `removeDroppingPlaceholder` now updates the internal layout right away instead of on the next render. Ported from [#2248](https://github.com/react-grid-layout/react-grid-layout/pull/2248) by @WhiteMinds, with a regression test from [#2265](https://github.com/react-grid-layout/react-grid-layout/pull/2265) by @Unn4m3DD. [#2339](https://github.com/react-grid-layout/react-grid-layout/pull/2339)
 - **Drag baseline**: The grid and `useGridLayout` now move copies of the layout during a drag. They used to move the live state items, and the grid kept those same objects as its drag-start baseline, so `onLayoutChange` compared the layout against itself. A drag that changed the layout could report no change, and `useGridLayout` could report the same layout twice or miss a move. The public `moveElement` is unchanged: it still moves the items you pass it in place, as documented. [#2342](https://github.com/react-grid-layout/react-grid-layout/pull/2342)
-- **Touch drag**: A touch drag now follows its own finger. It skipped the drag threshold and, with a scaled strategy, placed the item at `NaN`; a second finger could steer the drag and the edge auto-scroll. The auto-scroll also stops when the browser cancels the touch. [#2375](https://github.com/react-grid-layout/react-grid-layout/pull/2375)
-- **Drag threshold**: Pointer movement below `dragConfig.threshold` is kept, so the item stays under the pointer when the drag starts. A pressed item also keeps its size until the threshold is crossed; on a fractional column pitch it used to lose a pixel of width. [#2363](https://github.com/react-grid-layout/react-grid-layout/pull/2363), [#2369](https://github.com/react-grid-layout/react-grid-layout/pull/2369)
-- **Parent borders**: A drag inside a container with a border started the item from the wrong offset. [#2356](https://github.com/react-grid-layout/react-grid-layout/pull/2356)
-- **Edge auto-scroll**: A horizontally scrollable container scrolls at its left and right edges even when it has no vertical overflow, and each axis uses its own nearest scroll container. [#2361](https://github.com/react-grid-layout/react-grid-layout/pull/2361)
-- **useResponsiveLayout**: Changing `breakpoints` or `cols` without changing the width now selects the new columns, reflows a cached layout that no longer fits, and calls `onLayoutChange` when the active layout changed. [#2360](https://github.com/react-grid-layout/react-grid-layout/pull/2360)
-- **useContainerWidth**: A `box-sizing: border-box` container measures its content width, without padding and border. [#2359](https://github.com/react-grid-layout/react-grid-layout/pull/2359)
-- **Scaled containers**: An external drop into a scaled container landed at the wrong cell. The pointer offset is now unscaled before the item is placed. [#2358](https://github.com/react-grid-layout/react-grid-layout/pull/2358)
 
 ### Performance
 
 - **Drag**: `moveElement` sorts once per call instead of once per collision step. In a 2,000-item grid one `moveElement` call went from 958 sorts to 1, and from 1,916,977 `collides` calls to 9,967. [#2327](https://github.com/react-grid-layout/react-grid-layout/pull/2327)
 - **Compaction**: `verticalCompactor` and `horizontalCompactor` share one implementation and drop three O(n²) bookkeeping scans (`indexOf`, `findIndex`, `getStatics`). Output is byte-identical. [#2326](https://github.com/react-grid-layout/react-grid-layout/pull/2326)
-- **Compaction**: `verticalCompactor` and `horizontalCompactor` look up collisions in spatial indexes instead of rescanning the layout, on layouts of 32 or more items with integer geometry and unique ids. 3,000-item vertical layouts compact 16-43x faster and 1,000-item horizontal layouts 10-15x faster. Output is byte-identical; other layouts take the old path, which is also faster below 32 items (a 10-item vertical compaction takes 8 us instead of 12 us). [#2351](https://github.com/react-grid-layout/react-grid-layout/pull/2351)
+- **Compaction**: `verticalCompactor` and `horizontalCompactor` look up collisions in spatial indexes instead of rescanning the layout, on layouts with integer geometry and unique ids. 3,000-item vertical layouts compact 16-43x faster and 1,000-item horizontal layouts 10-15x faster. Output is byte-identical; other layouts take the old path. [#2351](https://github.com/react-grid-layout/react-grid-layout/pull/2351)
 
 ### Dependencies
 
