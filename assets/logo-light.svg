@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 308 72" width="308" height="72" role="img" aria-label="react-grid-layout">
+  <g transform="translate(4, 4)">
+    <!-- 3x3 Swiss modular pinwheel grid (14px cells, 5px gutters = 52x52 exact) -->
+    <!-- Top-left 2x1 -->
+    <rect x="6" y="6" width="33" height="14" rx="3.5" fill="#F8FAFC" stroke="#0F172A" stroke-width="2.25" />
+    <!-- Top-right 1x2 -->
+    <rect x="44" y="6" width="14" height="33" rx="3.5" fill="#F8FAFC" stroke="#0F172A" stroke-width="2.25" />
+    <!-- Bottom-left 1x2 -->
+    <rect x="6" y="25" width="14" height="33" rx="3.5" fill="#F8FAFC" stroke="#0F172A" stroke-width="2.25" />
+    <!-- Center 1x1 dashed placeholder slot -->
+    <rect x="25" y="25" width="14" height="14" rx="3.5" fill="#94A3B8" fill-opacity="0.12" stroke="#94A3B8" stroke-width="1.75" stroke-dasharray="3.5 2.5" />
+    <!-- Bottom-right 2x1 active vermilion module -->
+    <rect x="25" y="44" width="33" height="14" rx="3.5" fill="#E03E2D" fill-opacity="0.16" stroke="#E03E2D" stroke-width="2.25" />
+    <!-- SE resize tick inside active module -->
+    <path d="M53.5 50 V53.5 H50" fill="none" stroke="#E03E2D" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <text x="80" y="46" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="29" letter-spacing="-0.03em">
+    <tspan fill="#64748B" font-weight="500">react-</tspan><tspan fill="#0F172A" font-weight="700">grid-layout</tspan>
+  </text>
+</svg>
