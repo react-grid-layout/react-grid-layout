@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.1.0 (Dec 16, 2026)
+
+No breaking changes. Adds cross-grid drag transfer, keyboard-accessible resize handles, RTL layout direction, and reversible horizontal drag previews.
+
+### New Features
+
+- **Cross-grid drag transfer (`GridTransferProvider` + `transferConfig`)**: Drag items between multiple `GridLayout` or `ResponsiveGridLayout` instances through an imperative, ref-backed coordinator (0 re-renders on unrelated grids), pure hit-testing (`pickTarget`), reversible WYSIWYG hover previews across all compactors, atomic `onTransfer` callback, and optional portal drag overlays (`renderOverlay`). Adds Demo 22 (`22-cross-grid-drag`) and dev warnings `RGL_W019`-`RGL_W021`. ([#2381](https://github.com/react-grid-layout/react-grid-layout/pull/2381), supersedes [#2260](https://github.com/react-grid-layout/react-grid-layout/pull/2260) by @ynfinite)
+- **Keyboard-accessible resize handles**: Resize handles are keyboard-focusable (`tabIndex={0}`) with `role="slider"`, `aria-label`, and `aria-valuetext`. Arrow keys resize by 1 grid cell (`Shift` + Arrow for 5 cells) while enforcing collisions, constraints, and bounds. ([#2379](https://github.com/react-grid-layout/react-grid-layout/pull/2379), closes [#1907](https://github.com/react-grid-layout/react-grid-layout/issues/1907))
+- **RTL layout direction**: New `gridConfig.direction` (`"ltr" | "rtl"`) on `GridLayout` and `direction` prop on `ResponsiveGridLayout` mirror horizontal column placement, pointer drag deltas, external drops, and west/east resize handles while keeping `x: 0` anchored at the inline-start edge. ([#2379](https://github.com/react-grid-layout/react-grid-layout/pull/2379), closes [#1794](https://github.com/react-grid-layout/react-grid-layout/issues/1794))
+
+### Bug Fixes
+
+- **Horizontal drag reversibility**: Keep horizontal drag previews reversible across row wraps so moving an item back restores neighbors cleanly instead of stranding them on wrapped rows. ([#2380](https://github.com/react-grid-layout/react-grid-layout/pull/2380), closes [#2156](https://github.com/react-grid-layout/react-grid-layout/issues/2156))
+
+### Internal Changes
+
+- Dev-dependency updates (`cross-spawn`, `webpack-dev-middleware`, `terser`, `semver`) and refreshed v3 codemaps and docs. ([#2372](https://github.com/react-grid-layout/react-grid-layout/pull/2372), [#2373](https://github.com/react-grid-layout/react-grid-layout/pull/2373), [#2376](https://github.com/react-grid-layout/react-grid-layout/pull/2376), [#2378](https://github.com/react-grid-layout/react-grid-layout/pull/2378))
+
 ## 3.0.0 (Dec 15, 2026)
 
 Cuts `src/` by 43% (11,797 -> 6,674 lines), drops legacy wrappers and third-party runtime dependencies (`clsx`, runtime `fast-equals`), eliminates React renders on sub-cell drags, and cuts wrap-heavy horizontal compaction collision checks by 102x. ([#2377](https://github.com/react-grid-layout/react-grid-layout/pull/2377))
