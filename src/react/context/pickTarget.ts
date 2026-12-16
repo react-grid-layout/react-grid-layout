@@ -85,22 +85,24 @@ export const pickTarget: PickTargetFn = (
     }
   }
 
-  // Fallback (jsdom / pure rect-only targets): inner DOM descendant wins, then
-  // smallest rect area (ties prefer later registration order).
-  let winner = matching[0]!;
-  for (let idx = 1; idx < matching.length; idx++) {
-    const candidate = matching[idx]!;
-    const winEl = winner.target.element;
-    const candEl = candidate.target.element;
-    if (winEl && candEl) {
-      if (winEl.contains(candEl)) {
-        winner = candidate;
-        continue;
-      }
-      if (candEl.contains(winEl)) {
-        continue;
-      }
-    }
+  // Fallback (jsdom / pure rect-only targets): eliminate any matching ancestor
+  // of another matching target before comparing rectangle areas (ties prefer
+  // later registration order).
+  const candidates = matching.filter(entry => {
+    const el = entry.target.element;
+    if (!el) return true;
+    return !matching.some(
+      other =>
+        other !== entry &&
+        other.target.element != null &&
+        other.target.element !== el &&
+        el.contains(other.target.element)
+    );
+  });
+
+  let winner = candidates[0]!;
+  for (let idx = 1; idx < candidates.length; idx++) {
+    const candidate = candidates[idx]!;
     const candArea = candidate.rect.width * candidate.rect.height;
     const winArea = winner.rect.width * winner.rect.height;
     if (candArea <= winArea) {

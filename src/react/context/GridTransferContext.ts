@@ -33,6 +33,7 @@ export interface PreparedTransferDrop {
 /** Internal handle registered by each participating `GridLayout`. */
 export interface RegisteredGridTarget extends GridDropTarget {
   readonly hasItem: (itemId: string) => boolean;
+  readonly isBusy: () => boolean;
   readonly hover: (
     item: LayoutItem,
     clientX: number,
@@ -58,6 +59,10 @@ export interface OverlaySubscriber {
 
 export interface GridTransferCoordinator {
   readonly hasOverlay: () => boolean;
+  readonly isSessionOwner: (
+    sourceGridId: string,
+    gestureId: number | null
+  ) => boolean;
   readonly register: (id: string, target: RegisteredGridTarget) => () => void;
   readonly start: (
     sourceGridId: string,
@@ -65,9 +70,10 @@ export interface GridTransferCoordinator {
     clientX: number,
     clientY: number,
     draggedNode: HTMLElement | null
-  ) => void;
+  ) => number | null;
   readonly move: (
     sourceGridId: string,
+    gestureId: number,
     item: LayoutItem,
     clientX: number,
     clientY: number,
@@ -76,6 +82,7 @@ export interface GridTransferCoordinator {
   ) => boolean;
   readonly prepareDrop: (
     sourceGridId: string,
+    gestureId: number,
     item: LayoutItem,
     clientX: number,
     clientY: number,
@@ -83,8 +90,8 @@ export interface GridTransferCoordinator {
     event: Event
   ) => PreparedTransferDrop | null;
   readonly fireOnTransfer: (event: GridTransferEvent) => void;
-  readonly finish: (sourceGridId: string) => void;
-  readonly cancel: (sourceGridId: string) => void;
+  readonly finish: (sourceGridId: string, gestureId?: number) => void;
+  readonly cancel: (sourceGridId: string, gestureId?: number) => void;
   readonly subscribeOverlay: (subscriber: OverlaySubscriber) => () => void;
 }
 

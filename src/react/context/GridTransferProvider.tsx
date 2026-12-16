@@ -8,7 +8,7 @@
  * overlay into `document.body` and updates its `transform` imperatively.
  */
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type {
   GridTransferEvent,
@@ -50,6 +50,7 @@ export interface GridTransferProviderProps {
 }
 
 interface ActiveTransfer {
+  gestureId: number;
   sourceGridId: string;
   item: LayoutItem;
   overGridId: string | null;
@@ -57,6 +58,8 @@ interface ActiveTransfer {
   height: number;
   grabOffsetX: number;
   grabOffsetY: number;
+  overlayX: number;
+  overlayY: number;
 }
 
 interface TransferOverlayPortalProps {
@@ -122,13 +125,16 @@ export function GridTransferProvider({
 }: GridTransferProviderProps): React.ReactElement {
   const warnScope = useRef({}).current;
   const propsRef = useRef({ onTransfer, pickTarget, renderOverlay });
-  propsRef.current = { onTransfer, pickTarget, renderOverlay };
+  useLayoutEffect(() => {
+    propsRef.current = { onTransfer, pickTarget, renderOverlay };
+  });
 
   const coordinatorRef = useRef<GridTransferCoordinator | null>(null);
   if (!coordinatorRef.current) {
     const targets = new Map<string, RegisteredGridTarget>();
     const overlaySubscribers = new Set<OverlaySubscriber>();
     let active: ActiveTransfer | null = null;
+    let nextGestureId = 0;
 
     const toSession = (a: ActiveTransfer): GridTransferSession => ({
       item: a.item,
@@ -161,8 +167,9 @@ export function GridTransferProvider({
       if (!picked || picked.id === sourceGridId) return null;
       const registered = targets.get(picked.id);
       if (!registered) return null;
-      // Reject duplicate item ids and explicit canAccept rejections without
-      // dropping through to an occluded grid underneath.
+      // Reject busy targets, duplicate item ids, and explicit canAccept
+      // rejections without dropping through to an occluded grid underneath.
+      if (registered.isBusy()) return null;
       if (registered.hasItem(item.i)) return null;
       if (registered.canAccept?.(item, sourceGridId) === false) return null;
       return registered;
@@ -174,8 +181,16 @@ export function GridTransferProvider({
       emitOverlaySession(null);
     };
 
+    const matchesOwner = (sourceGridId: string, gestureId?: number): boolean =>
+      active !== null &&
+      active.sourceGridId === sourceGridId &&
+      (gestureId === undefined || active.gestureId === gestureId);
+
     coordinatorRef.current = {
       hasOverlay: () => Boolean(propsRef.current.renderOverlay),
+
+      isSessionOwner: (sourceGridId, gestureId) =>
+        gestureId !== null && matchesOwner(sourceGridId, gestureId),
 
       register(id, target) {
         if (targets.has(id)) {
@@ -201,6 +216,7 @@ export function GridTransferProvider({
             endSession();
           } else if (active.overGridId === id) {
             active.overGridId = null;
+            target.leave();
             targets.get(active.sourceGridId)?.clearSourceOverPeer();
             emitOverlaySession(toSession(active));
           }
@@ -208,8 +224,9 @@ export function GridTransferProvider({
       },
 
       start(sourceGridId, item, clientX, clientY, draggedNode) {
-        // First active transfer owns the coordinator until it finishes/cancels.
-        if (active && active.sourceGridId !== sourceGridId) return;
+        // First active gesture owns the coordinator until it finishes/cancels,
+        // even if a second touch starts in the same source grid.
+        if (active !== null) return null;
         const grab: DragGrabInfo = draggedNode
           ? (getDragGrabInfo(draggedNode) ??
             measureDragGrab(
@@ -219,34 +236,45 @@ export function GridTransferProvider({
             ))
           : { offsetX: 0, offsetY: 0, width: 0, height: 0 };
 
+        const gestureId = ++nextGestureId;
+        const overlayX = clientX - grab.offsetX;
+        const overlayY = clientY - grab.offsetY;
         active = {
+          gestureId,
           sourceGridId,
           item,
           overGridId: null,
           width: grab.width,
           height: grab.height,
           grabOffsetX: grab.offsetX,
-          grabOffsetY: grab.offsetY
+          grabOffsetY: grab.offsetY,
+          overlayX,
+          overlayY
         };
         if (propsRef.current.renderOverlay) {
-          emitOverlayMove(clientX - grab.offsetX, clientY - grab.offsetY);
+          emitOverlayMove(overlayX, overlayY);
           emitOverlaySession(toSession(active));
         }
+        return gestureId;
       },
 
-      move(sourceGridId, item, clientX, clientY, draggedNode, event) {
-        if (active && active.sourceGridId !== sourceGridId) return false;
-        if (!active) {
-          this.start(sourceGridId, item, clientX, clientY, draggedNode);
-        }
+      move(
+        sourceGridId,
+        gestureId,
+        item,
+        clientX,
+        clientY,
+        draggedNode,
+        event
+      ) {
+        if (!matchesOwner(sourceGridId, gestureId)) return false;
         const current = active!;
         current.item = item;
+        current.overlayX = clientX - current.grabOffsetX;
+        current.overlayY = clientY - current.grabOffsetY;
 
         if (propsRef.current.renderOverlay) {
-          emitOverlayMove(
-            clientX - current.grabOffsetX,
-            clientY - current.grabOffsetY
-          );
+          emitOverlayMove(current.overlayX, current.overlayY);
         }
 
         const peer = pickValidPeer(
@@ -277,13 +305,15 @@ export function GridTransferProvider({
 
       prepareDrop(
         sourceGridId,
+        gestureId,
         item,
         clientX,
         clientY,
         draggedNode,
         event
       ): PreparedTransferDrop | null {
-        if (active && active.sourceGridId !== sourceGridId) return null;
+        if (!matchesOwner(sourceGridId, gestureId)) return null;
+        const current = active!;
         const peer = pickValidPeer(
           sourceGridId,
           item,
@@ -292,17 +322,13 @@ export function GridTransferProvider({
           draggedNode
         );
         if (!peer) {
-          if (active?.sourceGridId === sourceGridId && active.overGridId) {
-            targets.get(active.overGridId)?.leave();
+          if (current.overGridId) {
+            targets.get(current.overGridId)?.leave();
           }
           return null;
         }
-        if (
-          active?.sourceGridId === sourceGridId &&
-          active.overGridId &&
-          active.overGridId !== peer.id
-        ) {
-          targets.get(active.overGridId)?.leave();
+        if (current.overGridId && current.overGridId !== peer.id) {
+          targets.get(current.overGridId)?.leave();
         }
         const prepared = peer.prepareDrop(
           item,
@@ -322,16 +348,16 @@ export function GridTransferProvider({
         propsRef.current.onTransfer?.(event);
       },
 
-      finish(sourceGridId) {
-        if (active?.sourceGridId === sourceGridId) {
+      finish(sourceGridId, gestureId) {
+        if (matchesOwner(sourceGridId, gestureId)) {
           endSession();
         }
       },
 
-      cancel(sourceGridId) {
-        if (!active || active.sourceGridId !== sourceGridId) return;
-        const hovered = active.overGridId
-          ? targets.get(active.overGridId)
+      cancel(sourceGridId, gestureId) {
+        if (!matchesOwner(sourceGridId, gestureId)) return;
+        const hovered = active!.overGridId
+          ? targets.get(active!.overGridId)
           : null;
         hovered?.leave();
         endSession();
@@ -340,6 +366,7 @@ export function GridTransferProvider({
       subscribeOverlay(subscriber) {
         overlaySubscribers.add(subscriber);
         if (active && propsRef.current.renderOverlay) {
+          subscriber.onMove(active.overlayX, active.overlayY);
           subscriber.onSessionChange(toSession(active));
         }
         return () => {

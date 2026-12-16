@@ -185,7 +185,7 @@ export function synchronizeLayoutWithChildren(
   });
 
   if (pendingAdd !== null && !sawPendingAdd) {
-    layout.push(cloneLayoutItem(pendingAdd));
+    layout.push(cloneLayoutItem(existing.get(pendingAdd.i) ?? pendingAdd));
   }
 
   return compactor.compact(correctBounds(layout, { cols }), cols);

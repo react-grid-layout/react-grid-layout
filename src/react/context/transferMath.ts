@@ -13,8 +13,20 @@ import { bottom, cloneLayout } from "../../core/layout.js";
 import { moveWithoutMutation } from "../../core/interaction/resolveDrag.js";
 import { computeDropPosition } from "../components/dropMath.js";
 
-/** Internal transient id for a hovering peer-grid ghost placeholder. */
+/** Base internal transient id for a hovering peer-grid ghost placeholder. */
 export const TRANSFER_GHOST_ID = "__rgl-transfer-ghost__";
+
+/**
+ * Pick a transient ghost id guaranteed not to collide with any item in `layout`.
+ */
+export function uniqueGhostId(layout: Layout): string {
+  let id = TRANSFER_GHOST_ID;
+  let suffix = 0;
+  while (layout.some(it => it.i === id)) {
+    id = `${TRANSFER_GHOST_ID}:${++suffix}`;
+  }
+  return id;
+}
 
 /**
  * Clamp an incoming item's size and min/max constraints to the target grid's
