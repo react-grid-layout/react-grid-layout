@@ -3,6 +3,8 @@
   transition: height 200ms ease;
 }
 .react-grid-item {
+  left: 0;
+  top: 0;
   transition: all 200ms ease;
   transition-property: left, top, width, height;
 }
@@ -48,8 +50,15 @@
   opacity: 0;
 }
 
-.react-grid-item:hover > .react-resizable-handle {
+.react-grid-item:hover > .react-resizable-handle,
+.react-grid-item > .react-resizable-handle:focus,
+.react-grid-item > .react-resizable-handle:focus-visible {
   opacity: 1;
+}
+
+.react-grid-item > .react-resizable-handle:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .react-grid-item > .react-resizable-handle::after {

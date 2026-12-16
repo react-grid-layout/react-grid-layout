@@ -48,7 +48,23 @@ export function perc(num: number): string {
   return num * 100 + "%";
 }
 
-const HANDLES = new Set(["n", "ne", "e", "se", "s", "sw", "w", "nw"]);
+const MIRRORED_HANDLES: Record<ResizeHandleAxis, ResizeHandleAxis> = {
+  n: "n",
+  s: "s",
+  e: "w",
+  w: "e",
+  ne: "nw",
+  nw: "ne",
+  se: "sw",
+  sw: "se"
+};
+
+const HANDLES = new Set<string>(Object.keys(MIRRORED_HANDLES));
+
+/** Mirror east/west resize handle axes for RTL grids. */
+export function mirrorHandleAxis(handle: ResizeHandleAxis): ResizeHandleAxis {
+  return HANDLES.has(handle) ? MIRRORED_HANDLES[handle] : handle;
+}
 
 /** Resize from one edge or corner, without leaving the container. */
 export function resizeItemInDirection(

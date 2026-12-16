@@ -17,11 +17,11 @@ const scrolls = (overflow: string) =>
 
 /** Ancestors, node first, whose overflow allows scrolling along each axis. */
 function scrollCandidates(node: HTMLElement | null) {
-  const x: HTMLElement[] = [];
+  const x: { el: HTMLElement; rtl: boolean }[] = [];
   const y: HTMLElement[] = [];
   for (let el = node; el; el = el.parentElement) {
-    const { overflowX, overflowY } = window.getComputedStyle(el);
-    if (scrolls(overflowX)) x.push(el);
+    const { overflowX, overflowY, direction } = window.getComputedStyle(el);
+    if (scrolls(overflowX)) x.push({ el, rtl: direction === "rtl" });
     if (scrolls(overflowY)) y.push(el);
   }
   return { x, y };
@@ -33,12 +33,12 @@ function axisStep(
   start: number,
   end: number,
   scroll: number,
-  client: number,
-  total: number
+  minScroll: number,
+  maxScroll: number
 ): number {
-  if (pointer < start + EDGE_THRESHOLD && scroll > 0) return -SCROLL_STEP;
-  if (pointer > end - EDGE_THRESHOLD && scroll + client < total)
-    return SCROLL_STEP;
+  if (pointer < start + EDGE_THRESHOLD && scroll > minScroll)
+    return -SCROLL_STEP;
+  if (pointer > end - EDGE_THRESHOLD && scroll < maxScroll) return SCROLL_STEP;
   return 0;
 }
 
@@ -55,7 +55,9 @@ export function createEdgeScrollController(
 
   function step() {
     // Overflow can appear mid-drag, so look for it on every frame.
-    const x = candidates.x.find(el => el.scrollWidth > el.clientWidth);
+    const xEntry = candidates.x.find(
+      ({ el }) => el.scrollWidth > el.clientWidth
+    );
     const y = candidates.y.find(el => el.scrollHeight > el.clientHeight);
     if (y) {
       const rect = y.getBoundingClientRect();
@@ -64,20 +66,22 @@ export function createEdgeScrollController(
         rect.top,
         rect.bottom,
         y.scrollTop,
-        y.clientHeight,
-        y.scrollHeight
+        0,
+        y.scrollHeight - y.clientHeight
       );
       if (dy !== 0) y.scrollTop += dy;
     }
-    if (x) {
+    if (xEntry) {
+      const { el: x, rtl } = xEntry;
       const rect = x.getBoundingClientRect();
+      const range = x.scrollWidth - x.clientWidth;
       const dx = axisStep(
         lastX,
         rect.left,
         rect.right,
         x.scrollLeft,
-        x.clientWidth,
-        x.scrollWidth
+        rtl ? -range : 0,
+        rtl ? 0 : range
       );
       if (dx !== 0) x.scrollLeft += dx;
     }

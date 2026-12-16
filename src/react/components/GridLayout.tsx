@@ -244,10 +244,8 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     warnScope
   } = props;
 
-  const { cols, rowHeight, maxRows, margin, containerPadding } = useConfig(
-    defaultGridConfig,
-    props.gridConfig
-  );
+  const { cols, rowHeight, maxRows, margin, containerPadding, direction } =
+    useConfig(defaultGridConfig, props.gridConfig);
   const drag = useConfig<DragConfig>(defaultDragConfig, props.dragConfig);
   const resize = useConfig<ResizeConfig>(
     defaultResizeConfig,
@@ -268,7 +266,8 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     maxRows,
     rowHeight,
     containerWidth: width,
-    containerPadding: containerPadding ?? margin
+    containerPadding: containerPadding ?? margin,
+    direction
   };
   const bound = (item: LayoutItem): LayoutItem =>
     boundLayoutInput([item], { cols, maxRows }, warnScope)[0]!;
@@ -355,6 +354,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   droppingPositionRef.current = droppingPosition;
   const droppingDOMNodeRef = useRef(droppingDOMNode);
   droppingDOMNodeRef.current = droppingDOMNode;
+  const droppingIdRef = useRef<string | null>(null);
   const onDropPropRef = useRef(onDropProp);
   useLayoutEffect(() => {
     onDropPropRef.current = onDropProp;
@@ -493,6 +493,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       settledRef.current = null;
     }
     activeDragRef.current = placeholder;
+    layoutRef.current = compacted;
     setLayout(compacted);
     setActiveDrag(placeholder);
   };
@@ -560,7 +561,10 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   const onDrag = useEvent(
     (i: string, x: number, y: number, data: GridDragEvent) => {
       const currentLayout = layoutRef.current;
-      const l = layoutMapRef.current.get(i);
+      const l =
+        currentLayout === layout
+          ? layoutMapRef.current.get(i)
+          : currentLayout.find(it => it.i === i);
       if (!l) return;
       const { e, node } = data;
       const oldItem = oldDragItemRef.current;
@@ -601,11 +605,15 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   const onDragStop = useEvent(
     (i: string, x: number, y: number, data: GridDragEvent) => {
       const oldItem = oldDragItemRef.current;
-      const l = layoutMapRef.current.get(i);
+      const currentLayout = layoutRef.current;
+      const l =
+        currentLayout === layout
+          ? layoutMapRef.current.get(i)
+          : currentLayout.find(it => it.i === i);
       if (!oldItem || !l) return;
 
       const { compacted: finalLayout, moved } = resolveDragStep(
-        layoutRef.current,
+        currentLayout,
         l,
         i,
         x,
@@ -625,6 +633,15 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
   const onResizeStart = useCallback(
     (i: string, _w: number, _h: number, data: GridResizeEvent) => {
+      if (
+        data.e.type === "keydown" &&
+        (oldDragItemRef.current !== null ||
+          oldResizeItemRef.current !== null ||
+          droppingDOMNodeRef.current !== null ||
+          droppingIdRef.current !== null)
+      ) {
+        return;
+      }
       const l = layoutMapRef.current.get(i);
       if (!l) return;
 
@@ -638,6 +655,9 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
   const onResize = useEvent(
     (i: string, w: number, h: number, data: GridResizeEvent) => {
+      if (data.e.type === "keydown" && oldResizeItemRef.current?.i !== i) {
+        return;
+      }
       const currentLayout = layoutRef.current;
       const { handle, e, node } = data;
       const oldItem = oldResizeItemRef.current;
@@ -655,7 +675,10 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         );
         return;
       }
-      const item = layoutMapRef.current.get(i);
+      const item =
+        currentLayout === layout
+          ? layoutMapRef.current.get(i)
+          : currentLayout.find(it => it.i === i);
       if (!item) return;
 
       // West and north handles move the item as they resize; at the grid edge
@@ -716,8 +739,14 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
   const onResizeStop = useEvent(
     (i: string, _w: number, _h: number, data: GridResizeEvent) => {
+      if (data.e.type === "keydown" && oldResizeItemRef.current?.i !== i) {
+        return;
+      }
       const finalLayout = compactor.compact(layoutRef.current, cols);
-      const l = layoutMapRef.current.get(i) ?? null;
+      const l =
+        (layoutRef.current === layout
+          ? layoutMapRef.current.get(i)
+          : finalLayout.find(it => it.i === i)) ?? null;
       onResizeStopProp(
         finalLayout,
         oldResizeItemRef.current,
@@ -733,7 +762,10 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       setActiveDrag(null);
       setResizing(false);
       setLayout(finalLayout);
-      notifyLayoutChange(finalLayout);
+      notifyLayoutChange(
+        finalLayout,
+        isDroppable || droppingDOMNodeRef.current !== null
+      );
     }
   );
 
@@ -763,6 +795,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     };
 
     if (!hasPlaceholder) {
+      droppingIdRef.current = item.i;
       setDroppingDOMNode(<div key={item.i} />);
       setDroppingPosition(position);
       // Drop a stale placeholder a batched setLayout may have left behind
@@ -776,7 +809,11 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         static: false,
         isDraggable: true
       });
-      setLayout(moveToHoveredCell([...base, entry]));
+      const next = moveToHoveredCell([...base, entry]);
+      // Sync layoutRef now, matching removeDroppingPlaceholder, so a fast
+      // dragLeave before React renders can find and remove this entry.
+      layoutRef.current = next;
+      setLayout(next);
       return;
     }
     const last = droppingPositionRef.current;
@@ -788,10 +825,11 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
   const removeDroppingPlaceholder = useCallback(() => {
     // Idempotent: with nothing to remove it only resets the drop state (#2210).
+    const activeId = droppingIdRef.current ?? droppingItem.i;
     const current = layoutRef.current;
-    if (current.some(l => l.i === droppingItem.i)) {
+    if (current.some(l => l.i === activeId)) {
       const next = compactor.compact(
-        current.filter(l => l.i !== droppingItem.i),
+        current.filter(l => l.i !== activeId),
         cols
       );
       // Sync the refs now, not on the next render: an onDrag from the dropping
@@ -801,9 +839,15 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       layoutMapRef.current = indexById(next);
       setLayout(next);
     }
+    if (oldDragItemRef.current?.i === activeId) {
+      oldDragItemRef.current = null;
+    }
+    if (activeDragRef.current?.i === activeId) {
+      activeDragRef.current = null;
+      setActiveDrag(null);
+    }
+    droppingIdRef.current = null;
     setDroppingDOMNode(null);
-    activeDragRef.current = null;
-    setActiveDrag(null);
     setDroppingPosition(undefined);
   }, [droppingItem.i, cols, compactor]);
 
@@ -811,7 +855,8 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   const commitDrop = useCallback(
     (nativeEvent: Event) => {
       const current = layoutRef.current;
-      const item = current.find(l => l.i === droppingItem.i);
+      const activeId = droppingIdRef.current ?? droppingItem.i;
+      const item = current.find(l => l.i === activeId);
       removeDroppingPlaceholder();
       onDropPropRef.current(current, item, nativeEvent);
     },
@@ -858,7 +903,9 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       ? drop.onDragOver(e.nativeEvent as DragEvent)
       : onDropDragOverProp(e);
     if (result === false) {
-      if (droppingDOMNode) removeDroppingPlaceholder();
+      if (droppingDOMNode || droppingIdRef.current !== null) {
+        removeDroppingPlaceholder();
+      }
       return false;
     }
     const { dragOffsetX, dragOffsetY, ...overrides } = result ?? {};
@@ -899,7 +946,18 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   // source is outside the grid, and a touch retargets to where it started.
   useEffect(() => {
     const gridEl = gridContainerRef.current;
-    if (!isDroppable || !touchEnabled || !gridEl) return;
+    if (!isDroppable || !touchEnabled || !gridEl) {
+      if (!isDroppable) {
+        dragEnterCounterRef.current = 0;
+      }
+      if (!isDroppable || touchIdRef.current !== null) {
+        touchIdRef.current = null;
+        if (droppingDOMNodeRef.current || droppingIdRef.current !== null) {
+          removeDroppingPlaceholder();
+        }
+      }
+      return;
+    }
 
     const onTouch = (e: TouchEvent) => {
       const { type, target } = e;
@@ -931,7 +989,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         else removeDroppingPlaceholder();
       } else if (over) {
         placeAtRef.current(touch, gridEl, droppingItem, e);
-      } else if (droppingDOMNodeRef.current) {
+      } else if (droppingDOMNodeRef.current || droppingIdRef.current !== null) {
         removeDroppingPlaceholder();
       }
     };
@@ -1021,6 +1079,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   return (
     <div
       ref={setGridRef}
+      dir={direction === "rtl" ? "rtl" : undefined}
       className={cx(layoutClassName, className)}
       style={{ height: autoSize ? containerHeight : undefined, ...style }}
       onDrop={isDroppable ? handleDrop : undefined}
