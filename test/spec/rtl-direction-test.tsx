@@ -96,6 +96,11 @@ describe("RTL coordinate math (#1794)", () => {
       expect(mirrorHandleAxis(axis)).toBe(expected);
       expect(mirrorHandleAxis(expected)).toBe(axis);
     }
+    // Inherited Object.prototype property names must not resolve to functions.
+    expect(mirrorHandleAxis("constructor" as ResizeHandleAxis)).toBe(
+      "constructor"
+    );
+    expect(mirrorHandleAxis("toString" as ResizeHandleAxis)).toBe("toString");
   });
 
   it("maps external drops near the right edge to x=0 in RTL", () => {
@@ -365,4 +370,71 @@ describe("RTL GridLayout and ResponsiveGridLayout interactions (#1794, #2002)", 
     expect(positionOf(itemA)).toEqual([1000, 0]);
     expect(itemA.style.width).toBe("200px");
   });
+
+  it.each(["ltr", "rtl"] as const)(
+    "reports matching newItem on same-tick mousemove + mouseup (%s)",
+    direction => {
+      const onDragStop = jest.fn();
+      const { container } = render(
+        <GridLayout
+          width={1200}
+          layout={[{ i: "a", x: 4, y: 0, w: 2, h: 2 }]}
+          gridConfig={{
+            cols: 12,
+            rowHeight: 100,
+            margin: [0, 0],
+            containerPadding: [0, 0],
+            direction
+          }}
+          dragConfig={{ threshold: 0 }}
+          compactor={noCompactor}
+          onDragStop={onDragStop}
+        >
+          <div key="a" data-id="a">
+            a
+          </div>
+        </GridLayout>
+      );
+
+      const geometry = installGridGeometry(container, {
+        width: 1200,
+        height: 600
+      });
+      const itemA = container.querySelector('[data-id="a"]') as HTMLElement;
+      const startX = direction === "rtl" ? 650 : 450;
+
+      // Move once so the drag is active and rendered, then dispatch final
+      // mousemove + mouseup in one synchronous batch before React commits.
+      mouse(itemA, "mousedown", startX, 50);
+      mouse(document, "mousemove", startX + 100, 50);
+      act(() => {
+        document.dispatchEvent(
+          new MouseEvent("mousemove", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            buttons: 1,
+            clientX: startX + 300,
+            clientY: 50
+          })
+        );
+        document.dispatchEvent(
+          new MouseEvent("mouseup", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            buttons: 0,
+            clientX: startX + 300,
+            clientY: 50
+          })
+        );
+      });
+
+      const [finalLayout, , newItem] = onDragStop.mock.calls[0];
+      const expectedX = direction === "rtl" ? 1 : 7;
+      expect(finalLayout[0].x).toBe(expectedX);
+      expect(newItem.x).toBe(expectedX);
+      geometry.uninstall();
+    }
+  );
 });

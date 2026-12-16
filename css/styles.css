@@ -3,6 +3,8 @@
   transition: height 200ms ease;
 }
 .react-grid-item {
+  left: 0;
+  top: 0;
   transition: all 200ms ease;
   transition-property: left, top, width, height;
 }
@@ -11,8 +13,6 @@
   user-select: none;
 }
 .react-grid-item.cssTransforms {
-  left: 0;
-  top: 0;
   transition-property: transform, width, height;
 }
 .react-grid-item.resizing {

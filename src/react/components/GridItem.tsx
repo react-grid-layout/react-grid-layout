@@ -549,6 +549,8 @@ function GridItemInner(props: GridItemProps): ReactElement {
   ) => {
     if (
       !isResizable ||
+      resizing ||
+      dragging ||
       e.defaultPrevented ||
       e.ctrlKey ||
       e.metaKey ||
@@ -575,7 +577,7 @@ function GridItemInner(props: GridItemProps): ReactElement {
 
     const nextPos = calcGridItemPosition(props, x, y, newW, newH);
     const data: GridResizeEvent = {
-      e: e.nativeEvent ?? asEvent(e),
+      e: e.nativeEvent,
       node,
       size: { width: nextPos.width, height: nextPos.height },
       handle: logicalHandle
@@ -649,7 +651,11 @@ function GridItemInner(props: GridItemProps): ReactElement {
           resizePositionRef.current = ZERO_POSITION;
         })}
         transformScale={transformScale}
-        resizeHandles={props.resizeHandles as ResizeHandleAxis[] | undefined}
+        resizeHandles={
+          (props.direction === "rtl" && props.resizeHandles
+            ? props.resizeHandles.map(mirrorHandleAxis)
+            : props.resizeHandles) as ResizeHandleAxis[] | undefined
+        }
         handle={
           (props.resizeHandle ??
             (isResizable

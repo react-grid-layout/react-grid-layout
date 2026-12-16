@@ -227,25 +227,122 @@ describe("keyboard-accessible resize handles (#1907)", () => {
     expect(upEvent.defaultPrevented).toBe(false);
     expect(onResize).not.toHaveBeenCalled();
 
-    const ctrlRight = new KeyboardEvent("keydown", {
+    for (const modifier of ["ctrlKey", "metaKey", "altKey"] as const) {
+      const modEvent = new KeyboardEvent("keydown", {
+        key: "ArrowRight",
+        [modifier]: true,
+        bubbles: true,
+        cancelable: true
+      });
+      act(() => {
+        handle.dispatchEvent(modEvent);
+      });
+      expect(modEvent.defaultPrevented).toBe(false);
+      expect(onResize).not.toHaveBeenCalled();
+    }
+
+    // Already-prevented events are ignored.
+    const prevented = new KeyboardEvent("keydown", {
       key: "ArrowRight",
-      ctrlKey: true,
+      bubbles: true,
+      cancelable: true
+    });
+    prevented.preventDefault();
+    act(() => {
+      handle.dispatchEvent(prevented);
+    });
+    expect(onResize).not.toHaveBeenCalled();
+
+    // Growing into item b is blocked by preventCollision, while still
+    // preventing default scroll and stopping React propagation on the handled key.
+    const blockedRight = new KeyboardEvent("keydown", {
+      key: "ArrowRight",
       bubbles: true,
       cancelable: true
     });
     act(() => {
-      handle.dispatchEvent(ctrlRight);
+      handle.dispatchEvent(blockedRight);
     });
-    expect(ctrlRight.defaultPrevented).toBe(false);
-    expect(onResize).not.toHaveBeenCalled();
-
-    // Growing into item b is blocked by preventCollision.
-    act(() => {
-      fireEvent.keyDown(handle, { key: "ArrowRight" });
-    });
+    expect(blockedRight.defaultPrevented).toBe(true);
     expect(onLayoutChange).not.toHaveBeenCalled();
     const itemA = container.querySelector('[data-id="a"]') as HTMLElement;
     expect(itemA.style.width).toBe("200px");
+  });
+
+  it("stops React keyDown propagation to ancestor wrappers on handled arrow keys", () => {
+    const parentKeyDown = jest.fn();
+    const { container } = render(
+      <div onKeyDown={parentKeyDown}>
+        <GridLayout
+          width={1200}
+          layout={[{ i: "a", x: 0, y: 0, w: 2, h: 2 }]}
+          gridConfig={{
+            cols: 12,
+            rowHeight: 100,
+            margin: [0, 0],
+            containerPadding: [0, 0]
+          }}
+        >
+          <div key="a">a</div>
+        </GridLayout>
+      </div>
+    );
+    const handle = container.querySelector(
+      ".react-resizable-handle-se"
+    ) as HTMLElement;
+    act(() => {
+      fireEvent.keyDown(handle, { key: "ArrowRight" });
+    });
+    expect(parentKeyDown).not.toHaveBeenCalled();
+  });
+
+  it("ignores arrow keys while a pointer resize is in progress", () => {
+    const onResizeStart = jest.fn();
+    const onResizeStop = jest.fn();
+    const { container } = renderGrid([{ i: "a", x: 0, y: 0, w: 2, h: 2 }], {
+      onResizeStart,
+      onResizeStop
+    });
+
+    const handle = container.querySelector(
+      ".react-resizable-handle-se"
+    ) as HTMLElement;
+
+    act(() => {
+      handle.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          buttons: 1,
+          clientX: 200,
+          clientY: 200
+        })
+      );
+    });
+    expect(onResizeStart).toHaveBeenCalledTimes(1);
+
+    // Arrow key mid-pointer-resize must not start a nested lifecycle.
+    act(() => {
+      fireEvent.keyDown(handle, { key: "ArrowRight" });
+    });
+    expect(onResizeStart).toHaveBeenCalledTimes(1);
+    expect(onResizeStop).not.toHaveBeenCalled();
+
+    act(() => {
+      document.dispatchEvent(
+        new MouseEvent("mouseup", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          buttons: 0,
+          clientX: 200,
+          clientY: 200
+        })
+      );
+    });
+    expect(onResizeStop).toHaveBeenCalledTimes(1);
+    expect(onResizeStop.mock.calls[0][1]).toMatchObject({ w: 2, h: 2 });
   });
 
   it("preserves custom resizeConfig.handleComponent unchanged", () => {

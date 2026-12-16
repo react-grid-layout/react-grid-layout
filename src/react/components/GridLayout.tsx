@@ -37,10 +37,7 @@ import { moveWithoutMutation } from "../../core/interaction/resolveDrag.js";
 import { boundLayoutInput } from "../../core/validation.js";
 import { getAllCollisions } from "../../core/collision.js";
 import { compactorFor } from "../../core/compactors.js";
-import {
-  defaultPositionStrategy,
-  mirrorHandleAxis
-} from "../../core/position.js";
+import { defaultPositionStrategy } from "../../core/position.js";
 import { defaultConstraints } from "../../core/constraints.js";
 import { devWarn, isDevelopment } from "../../core/dev.js";
 
@@ -515,7 +512,10 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   const onDrag = useEvent(
     (i: string, x: number, y: number, data: GridDragEvent) => {
       const currentLayout = layoutRef.current;
-      const l = layoutMapRef.current.get(i);
+      const l =
+        currentLayout === layout
+          ? layoutMapRef.current.get(i)
+          : currentLayout.find(it => it.i === i);
       if (!l) return;
       const { e, node } = data;
       const oldItem = oldDragItemRef.current;
@@ -552,10 +552,12 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   const onDragStop = useEvent(
     (i: string, x: number, y: number, data: GridDragEvent) => {
       const oldItem = oldDragItemRef.current;
-      const l = layoutMapRef.current.get(i);
-      if (!oldItem || !l) return;
-
       const currentLayout = layoutRef.current;
+      const l =
+        currentLayout === layout
+          ? layoutMapRef.current.get(i)
+          : currentLayout.find(it => it.i === i);
+      if (!oldItem || !l) return;
       const newLayout = move(currentLayout, l, x, y);
       const finalLayout = compactor.compact(newLayout, cols);
       const moved = movedItem(currentLayout, newLayout, l);
@@ -602,7 +604,10 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         );
         return;
       }
-      const item = layoutMapRef.current.get(i);
+      const item =
+        currentLayout === layout
+          ? layoutMapRef.current.get(i)
+          : currentLayout.find(it => it.i === i);
       if (!item) return;
 
       // West and north handles move the item as they resize; at the grid edge
@@ -913,10 +918,6 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     const draggable = l.isDraggable ?? (!l.static && drag.enabled);
     const resizable = l.isResizable ?? (!l.static && resize.enabled);
 
-    const handles = l.resizeHandles ?? resize.handles;
-    const resizeHandles =
-      direction === "rtl" ? handles.map(mirrorHandleAxis) : handles;
-
     return (
       <GridItem
         {...geometry}
@@ -950,7 +951,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         positionStrategy={positionStrategy}
         dragThreshold={drag.threshold}
         droppingPosition={isDroppingItem ? droppingPosition : undefined}
-        resizeHandles={resizeHandles}
+        resizeHandles={l.resizeHandles ?? resize.handles}
         resizeHandle={resize.handleComponent as ResizeHandle | undefined}
         constraints={constraints}
         layoutItem={l}
