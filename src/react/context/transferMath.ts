@@ -151,14 +151,14 @@ export function computeTransferPlacement(
     }
   }
 
+  const wasStatic = Boolean(clamped.static);
   const entry: LayoutItem = {
     ...clamped,
     i: id,
     x,
     y: bottom(snapshot),
-    ...(isGhost
-      ? { static: false, isDraggable: false, isResizable: false }
-      : null)
+    static: false,
+    ...(isGhost ? { isDraggable: false, isResizable: false } : null)
   };
 
   const working = [...cloneLayout(snapshot), entry];
@@ -172,6 +172,10 @@ export function computeTransferPlacement(
     preventCollision,
     allowOverlap
   );
+  if (!isGhost && wasStatic) {
+    const placedEntry = moved.find(it => it.i === id);
+    if (placedEntry) (placedEntry as { static?: boolean }).static = true;
+  }
   const compacted = compactor.compact(cloneLayout(moved), cols);
   const landed = compacted.find(it => it.i === id);
   if (!landed) return null;

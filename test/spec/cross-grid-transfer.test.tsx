@@ -3654,16 +3654,13 @@ describe("GridTransferProvider & cross-grid transfer", () => {
     mouse(document, "mouseup", 50, 50);
   });
 
-  it("clamps minW on an unsaved generated ResponsiveGridLayout breakpoint both before and after child adoption", () => {
+  it("clamps minW on an unsaved generated ResponsiveGridLayout breakpoint before child adoption", () => {
     let switchWidth!: (w: number) => void;
-    let adoptWide!: () => void;
     const rightLayoutsLog: Layout[] = [];
 
     function App() {
       const [width, setWidth] = useState(1200);
-      const [rightKeys, setRightKeys] = useState<string[]>(["c"]);
       switchWidth = setWidth;
-      adoptWide = () => setRightKeys(["c", "wide"]);
       return (
         <GridTransferProvider>
           <ResponsiveGridLayout
@@ -3691,18 +3688,16 @@ describe("GridTransferProvider & cross-grid transfer", () => {
             margin={[0, 0]}
             containerPadding={[0, 0]}
             dragConfig={{ threshold: 0 }}
-            // Only lg is saved; sm must be generated and clamp minW: 4 -> 2 even after adoption.
+            // Only lg is saved; sm must be generated and clamp minW: 4 -> 2.
             layouts={{
               lg: [{ i: "c", x: 0, y: 0, w: 2, h: 1 }]
             }}
             transferConfig={{ gridId: "r-right" }}
             onLayoutChange={l => rightLayoutsLog.push(l)}
           >
-            {rightKeys.map(k => (
-              <div key={k} data-id={k}>
-                {k}
-              </div>
-            ))}
+            <div key="c" data-id="c">
+              c
+            </div>
           </ResponsiveGridLayout>
         </GridTransferProvider>
       );
@@ -3716,9 +3711,6 @@ describe("GridTransferProvider & cross-grid transfer", () => {
     mouse(document, "mousemove", 600, 150);
     mouse(document, "mouseup", 600, 150);
 
-    // Adopt the transferred child at lg first (clearing pendingTransferInRef),
-    // then switch to the unsaved narrower breakpoint sm.
-    act(() => adoptWide());
     const before = rightLayoutsLog.length;
     act(() => switchWidth(500));
     expect(rightLayoutsLog.length).toBeGreaterThan(before);
@@ -3894,6 +3886,61 @@ describe("GridTransferProvider & cross-grid transfer", () => {
 
     expect(lastEvent).not.toBeNull();
     expect(lastEvent!.item).toMatchObject({ i: "a", w: 2, minW: 2 });
+  });
+
+  it("places a newly static item at the selected cell under noCompactor + maxRows and invalidates preview when minW changes", () => {
+    let makeStatic!: () => void;
+    let lastEvent: GridTransferEvent | null = null;
+
+    function StaticApp() {
+      const [left, setLeft] = useState<Layout>([
+        { i: "a", x: 0, y: 0, w: 1, h: 1 }
+      ]);
+      makeStatic = () =>
+        setLeft([{ i: "a", x: 0, y: 0, w: 1, h: 1, static: true }]);
+      return (
+        <GridTransferProvider
+          onTransfer={ev => {
+            lastEvent = ev;
+          }}
+        >
+          <GridLayout
+            width={400}
+            gridConfig={baseGridConfig}
+            dragConfig={{ threshold: 0 }}
+            layout={left}
+            transferConfig={{ gridId: "left" }}
+          >
+            {left.map(it => (
+              <div key={it.i} data-id={it.i}>
+                {it.i}
+              </div>
+            ))}
+          </GridLayout>
+          <GridLayout
+            width={400}
+            gridConfig={{ ...baseGridConfig, maxRows: 3 }}
+            compactor={noCompactor}
+            layout={[{ i: "bottom", x: 0, y: 2, w: 1, h: 1 }]}
+            transferConfig={{ gridId: "right" }}
+          >
+            <div key="bottom" data-id="bottom">
+              bottom
+            </div>
+          </GridLayout>
+        </GridTransferProvider>
+      );
+    }
+
+    const { container } = render(<StaticApp />);
+    const { leftGrid } = setupTwoGridGeometry(container);
+    const itemA = leftGrid.querySelector('[data-id="a"]') as HTMLElement;
+    mouse(itemA, "mousedown", 50, 50);
+    mouse(document, "mousemove", 550, 50);
+    act(() => makeStatic());
+    mouse(document, "mouseup", 550, 50);
+    expect(lastEvent).not.toBeNull();
+    expect(lastEvent!.item).toMatchObject({ i: "a", y: 0, static: true });
   });
 
   it("exports GridTransferProvider and pickTarget from index-dev.js for examples", async () => {

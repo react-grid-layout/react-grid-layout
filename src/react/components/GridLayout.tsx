@@ -393,9 +393,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     compactor: Compactor;
     preventCollision: boolean;
     allowOverlap: boolean;
-    itemW: number;
-    itemH: number;
-    itemStatic: boolean;
+    clampedItem: LayoutItem;
   } | null>(null);
   const lastHoverCacheRef = useRef<{
     key: string;
@@ -405,6 +403,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     compactor: Compactor;
     preventCollision: boolean;
     allowOverlap: boolean;
+    clampedItem: LayoutItem;
   } | null>(null);
   const overPeerRef = useRef(false);
   const sourcePreDragLayoutRef = useRef<Layout | null>(null);
@@ -668,7 +667,8 @@ function GridLayoutCore(props: CoreProps): ReactElement {
           cache.maxRows === env.maxRows &&
           cache.preventCollision === env.preventCollision &&
           cache.allowOverlap === env.allowOverlap &&
-          sameCompactor(cache.compactor, env.compactor)
+          sameCompactor(cache.compactor, env.compactor) &&
+          deepEqual(cache.clampedItem, clamped)
         ) {
           return;
         }
@@ -679,7 +679,8 @@ function GridLayoutCore(props: CoreProps): ReactElement {
           maxRows: env.maxRows,
           compactor: env.compactor,
           preventCollision: env.preventCollision,
-          allowOverlap: env.allowOverlap
+          allowOverlap: env.allowOverlap,
+          clampedItem: clamped
         };
 
         const ghostId = uniqueGhostId(snapshot, item.i);
@@ -728,9 +729,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
           compactor: env.compactor,
           preventCollision: env.preventCollision,
           allowOverlap: env.allowOverlap,
-          itemW: clamped.w,
-          itemH: clamped.h,
-          itemStatic: Boolean(clamped.static)
+          clampedItem: clamped
         };
         const prevGhost = transferGhostRef.current;
         if (
@@ -788,9 +787,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
           ghost !== null &&
           preview !== null &&
           previewMeta !== null &&
-          previewMeta.itemW === clamped.w &&
-          previewMeta.itemH === clamped.h &&
-          previewMeta.itemStatic === Boolean(clamped.static) &&
+          deepEqual(previewMeta.clampedItem, clamped) &&
           previewMeta.cols === env.cols &&
           previewMeta.maxRows === env.maxRows &&
           previewMeta.preventCollision === env.preventCollision &&
