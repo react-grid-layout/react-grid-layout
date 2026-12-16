@@ -360,7 +360,10 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
   const horizontalDragConfigRef = useRef({ compactor, cols, preventCollision });
-  horizontalDragConfigRef.current = { compactor, cols, preventCollision };
+  horizontalDragConfigRef.current.compactor = compactor;
+  horizontalDragConfigRef.current.cols = cols;
+  horizontalDragConfigRef.current.preventCollision = preventCollision;
+  const prevHorizontalConfigRef = useRef({ compactor, cols, preventCollision });
   const activeDragRef = useRef<LayoutItem | null>(activeDrag);
   activeDragRef.current = activeDrag;
   const layoutMapRef = useRef(layoutMap);
@@ -391,8 +394,16 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
   useEffect(() => {
     settledRef.current = null;
-    horizontalDragBaseRef.current = null;
-  }, [compactor, cols, move]);
+    const prev = prevHorizontalConfigRef.current;
+    if (
+      cols !== prev.cols ||
+      preventCollision !== prev.preventCollision ||
+      !sameCompactor(compactor, prev.compactor)
+    ) {
+      horizontalDragBaseRef.current = null;
+      prevHorizontalConfigRef.current = { compactor, cols, preventCollision };
+    }
+  }, [compactor, cols, preventCollision, move]);
 
   useEffect(() => {
     setMounted(true);
@@ -533,6 +544,26 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     [onDragStartProp]
   );
 
+  const resolveDragStep = (
+    currentLayout: Layout,
+    l: LayoutItem,
+    i: string,
+    x: number,
+    y: number
+  ) => {
+    const hBase = horizontalDragBaseRef.current;
+    if (hBase && hBase.oldItem.i === i) {
+      return resolveHorizontalDrag(hBase, x, y, compactor, cols);
+    }
+    const newLayout = move(currentLayout, l, x, y);
+    const compacted = compactor.compact(newLayout, cols);
+    return {
+      newLayout,
+      compacted,
+      moved: movedItem(currentLayout, newLayout, l)
+    };
+  };
+
   const onDrag = useEvent(
     (i: string, x: number, y: number, data: GridDragEvent) => {
       const currentLayout = layoutRef.current;
@@ -550,23 +581,13 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         return;
       }
 
-      const hBase = horizontalDragBaseRef.current;
-      let newLayout: Layout;
-      let compacted: Layout;
-      let moved: LayoutItem;
-      if (hBase && hBase.oldItem.i === i) {
-        ({ newLayout, compacted, moved } = resolveHorizontalDrag(
-          hBase,
-          x,
-          y,
-          compactor,
-          cols
-        ));
-      } else {
-        newLayout = move(currentLayout, l, x, y);
-        compacted = compactor.compact(newLayout, cols);
-        moved = movedItem(currentLayout, newLayout, l);
-      }
+      const { newLayout, compacted, moved } = resolveDragStep(
+        currentLayout,
+        l,
+        i,
+        x,
+        y
+      );
       // The placeholder shows where this event puts the item (C-B2).
       const landed = compacted.find(item => item.i === i) ?? l;
       const { w, h } = landed;
@@ -590,23 +611,13 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       const l = layoutMapRef.current.get(i);
       if (!oldItem || !l) return;
 
-      const currentLayout = layoutRef.current;
-      const hBase = horizontalDragBaseRef.current;
-      let finalLayout: Layout;
-      let moved: LayoutItem;
-      if (hBase && hBase.oldItem.i === i) {
-        ({ compacted: finalLayout, moved } = resolveHorizontalDrag(
-          hBase,
-          x,
-          y,
-          compactor,
-          cols
-        ));
-      } else {
-        const newLayout = move(currentLayout, l, x, y);
-        finalLayout = compactor.compact(newLayout, cols);
-        moved = movedItem(currentLayout, newLayout, l);
-      }
+      const { compacted: finalLayout, moved } = resolveDragStep(
+        layoutRef.current,
+        l,
+        i,
+        x,
+        y
+      );
       onDragStopProp(finalLayout, oldItem, moved, null, data.e, data.node);
 
       settledRef.current = null;

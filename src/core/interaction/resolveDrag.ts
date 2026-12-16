@@ -41,7 +41,7 @@ export function createHorizontalDragBase(
     oldLayout: layout,
     oldItem: cloneLayoutItem(item),
     index,
-    restCompacted: compactor.compact(rest, cols)
+    restCompacted: compactor.compact(cloneLayout(rest), cols)
   };
 }
 
@@ -81,7 +81,9 @@ export function resolveHorizontalDrag(
     false,
     false
   );
-  const compacted = compactor.compact(newLayout, cols);
+  // Clone before compacting: classicCompactor mutates later items in place
+  // during resolveCollision, which would otherwise corrupt base.restCompacted.
+  const compacted = compactor.compact(cloneLayout(newLayout), cols);
   const moved = newLayout[base.index] ?? placed;
   return { newLayout, compacted, moved };
 }
