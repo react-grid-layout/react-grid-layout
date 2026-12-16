@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { act, render, renderHook } from "@testing-library/react";
 import GridLayout from "../../src/react/components/GridLayout";
 import { useGridLayout } from "../../src/react/hooks/useGridLayout";
@@ -605,6 +605,93 @@ describe("horizontal compaction drag reversibility (#2156)", () => {
     expect(result.current.layout.find(it => it.i === "b")).toMatchObject({
       x: 2,
       y: 0
+    });
+  });
+
+  it("uses a replacement horizontal compactor if onDragStop runs before passive cleanup", () => {
+    const replacementCompact = jest.fn((layout: Layout) =>
+      layout.map(item => (item.i === "6" ? { ...item, x: 4, y: 4 } : item))
+    );
+    const replacementCompactor: Compactor = {
+      type: "horizontal",
+      allowOverlap: false,
+      compact: replacementCompact
+    };
+
+    const { result, rerender } = renderHook(
+      ({ compactor, stopNow }: { compactor: Compactor; stopNow: boolean }) => {
+        const hook = useGridLayout({
+          layout: fullRowLayout,
+          cols: 12,
+          compactor
+        });
+        const stoppedRef = useRef(false);
+        useLayoutEffect(() => {
+          if (stopNow && !stoppedRef.current) {
+            stoppedRef.current = true;
+            hook.onDragStop("6", 0, 2);
+          }
+        }, [stopNow, hook]);
+        return hook;
+      },
+      {
+        initialProps: {
+          compactor: horizontalCompactor as Compactor,
+          stopNow: false
+        }
+      }
+    );
+
+    act(() => {
+      result.current.onDragStart("6", 0, 2);
+    });
+    rerender({ compactor: replacementCompactor, stopNow: true });
+
+    expect(replacementCompact).toHaveBeenCalled();
+    expect(result.current.layout.find(it => it.i === "6")).toMatchObject({
+      x: 4,
+      y: 4
+    });
+  });
+
+  it("does not stick in dragging state if a custom horizontal compactor throws at drag start", () => {
+    let shouldThrow = true;
+    const throwingCompactor: Compactor = {
+      type: "horizontal",
+      allowOverlap: false,
+      compact(layout, cols) {
+        if (shouldThrow) throw new Error("incomplete input");
+        return horizontalCompactor.compact(layout, cols);
+      }
+    };
+
+    const initial: Layout = [
+      { i: "a", x: 0, y: 0, w: 2, h: 2 },
+      { i: "b", x: 2, y: 0, w: 2, h: 2 }
+    ];
+    const updated: Layout = [
+      { i: "a", x: 0, y: 0, w: 4, h: 2 },
+      { i: "b", x: 4, y: 0, w: 2, h: 2 }
+    ];
+
+    shouldThrow = false;
+    const { result, rerender } = renderHook(
+      ({ layout }: { layout: Layout }) =>
+        useGridLayout({ layout, cols: 12, compactor: throwingCompactor }),
+      { initialProps: { layout: initial } }
+    );
+
+    shouldThrow = true;
+    expect(() => {
+      act(() => {
+        result.current.onDragStart("a", 0, 0);
+      });
+    }).toThrow("incomplete input");
+
+    shouldThrow = false;
+    rerender({ layout: updated });
+    expect(result.current.layout.find(it => it.i === "a")).toMatchObject({
+      w: 4
     });
   });
 });

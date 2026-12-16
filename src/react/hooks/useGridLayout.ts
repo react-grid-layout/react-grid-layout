@@ -164,6 +164,7 @@ export function useGridLayout({
         hBase.oldItem.i === itemId &&
         hBase.cols === cols &&
         hBase.owned.has(layout) &&
+        sameCompactor(hBase.compactor, compactor) &&
         compactor.type === "horizontal" &&
         !preventCollision &&
         !compactor.preventCollision &&
@@ -192,8 +193,7 @@ export function useGridLayout({
     (itemId: string, x: number, y: number): LayoutItem | null => {
       const item = getLayoutItem(layout, itemId);
       if (!item) return null;
-      isDraggingRef.current = true;
-      horizontalDragBaseRef.current =
+      const nextBase =
         compactor.type === "horizontal"
           ? createHorizontalDragBase(
               layout,
@@ -203,6 +203,8 @@ export function useGridLayout({
               preventCollision
             )
           : null;
+      isDraggingRef.current = true;
+      horizontalDragBaseRef.current = nextBase;
       const activeDrag = {
         ...cloneLayoutItem(item),
         x,

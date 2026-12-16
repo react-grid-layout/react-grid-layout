@@ -502,14 +502,12 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       const l = layoutMapRef.current.get(i);
       if (!l) return;
 
-      settledRef.current = null;
-      oldDragItemRef.current = cloneLayoutItem(l);
       const {
         compactor: dragCompactor,
         cols: dragCols,
         preventCollision: dragPreventCollision
       } = horizontalDragConfigRef.current;
-      horizontalDragBaseRef.current =
+      const nextBase =
         dragCompactor.type === "horizontal"
           ? createHorizontalDragBase(
               layoutRef.current,
@@ -519,6 +517,9 @@ function GridLayoutCore(props: CoreProps): ReactElement {
               dragPreventCollision
             )
           : null;
+      settledRef.current = null;
+      oldDragItemRef.current = cloneLayoutItem(l);
+      horizontalDragBaseRef.current = nextBase;
       const startPlaceholder = { w: l.w, h: l.h, x: l.x, y: l.y, i };
       activeDragRef.current = startPlaceholder;
       setActiveDrag(startPlaceholder);
@@ -540,6 +541,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       hBase.oldItem.i === i &&
       hBase.cols === cols &&
       hBase.owned.has(currentLayout) &&
+      sameCompactor(hBase.compactor, compactor) &&
       compactor.type === "horizontal" &&
       !preventCollision &&
       !allowOverlap
