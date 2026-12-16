@@ -360,6 +360,8 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   droppingPositionRef.current = droppingPosition;
   const droppingDOMNodeRef = useRef(droppingDOMNode);
   droppingDOMNodeRef.current = droppingDOMNode;
+  const droppingItemIdRef = useRef(droppingItem.i);
+  droppingItemIdRef.current = droppingItem.i;
   const onDropPropRef = useRef(onDropProp);
   useLayoutEffect(() => {
     onDropPropRef.current = onDropProp;
@@ -578,7 +580,8 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         data.e.type === "keydown" &&
         (oldDragItemRef.current !== null ||
           oldResizeItemRef.current !== null ||
-          droppingDOMNodeRef.current !== null)
+          droppingDOMNodeRef.current !== null ||
+          layoutRef.current.some(item => item.i === droppingItemIdRef.current))
       ) {
         return;
       }
@@ -702,7 +705,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       setActiveDrag(null);
       setResizing(false);
       setLayout(finalLayout);
-      notifyLayoutChange(finalLayout);
+      notifyLayoutChange(finalLayout, true);
     }
   );
 
@@ -769,6 +772,9 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       layoutRef.current = next;
       layoutMapRef.current = indexById(next);
       setLayout(next);
+    }
+    if (oldDragItemRef.current?.i === droppingItem.i) {
+      oldDragItemRef.current = null;
     }
     setDroppingDOMNode(null);
     activeDragRef.current = null;

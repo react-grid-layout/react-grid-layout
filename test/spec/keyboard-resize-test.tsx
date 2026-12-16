@@ -552,6 +552,7 @@ describe("keyboard-accessible resize handles (#1907)", () => {
     onResizeStart.mockClear();
     const grid = container.querySelector(".react-grid-layout") as HTMLElement;
     act(() => {
+      fireEvent.dragEnter(grid, { clientX: 50, clientY: 350 });
       fireEvent.dragOver(grid, { clientX: 50, clientY: 350 });
     });
     act(() => {
@@ -559,6 +560,16 @@ describe("keyboard-accessible resize handles (#1907)", () => {
     });
     expect(onResizeStart).not.toHaveBeenCalled();
     expect(onLayoutChange).not.toHaveBeenCalled();
+
+    // After the external drop preview ends, keyboard resize must work again.
+    act(() => {
+      fireEvent.dragLeave(grid, { clientX: 50, clientY: 350 });
+    });
+    act(() => {
+      fireEvent.keyDown(handleB, { key: "ArrowRight" });
+    });
+    expect(onResizeStart).toHaveBeenCalledTimes(1);
+    expect(onLayoutChange).toHaveBeenCalledTimes(1);
     geometry.uninstall();
   });
 });
