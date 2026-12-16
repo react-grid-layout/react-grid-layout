@@ -2,7 +2,17 @@ import React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import GridLayout from "../../src/react/components/GridLayout";
 import { noCompactor, verticalCompactor } from "../../src/core/compactors";
-import type { Layout, ResizeHandleAxis } from "../../src/core/types";
+import {
+  containerBounds,
+  gridBounds,
+  minMaxSize
+} from "../../src/core/constraints";
+import type {
+  Layout,
+  LayoutConstraint,
+  ResizeHandleAxis
+} from "../../src/core/types";
+import { installGridGeometry } from "../golden-react/geometry";
 
 function renderGrid(
   layout: Layout,
@@ -11,6 +21,8 @@ function renderGrid(
     resizeEnabled?: boolean;
     handleComponent?: React.ReactNode;
     compactor?: typeof verticalCompactor;
+    constraints?: LayoutConstraint[];
+    dropEnabled?: boolean;
     onResizeStart?: jest.Mock;
     onResize?: jest.Mock;
     onResizeStop?: jest.Mock;
@@ -33,6 +45,8 @@ function renderGrid(
         handleComponent: options.handleComponent
       }}
       compactor={options.compactor ?? verticalCompactor}
+      constraints={options.constraints}
+      dropConfig={options.dropEnabled ? { enabled: true } : undefined}
       onResizeStart={options.onResizeStart}
       onResize={options.onResize}
       onResizeStop={options.onResizeStop}
@@ -354,5 +368,197 @@ describe("keyboard-accessible resize handles (#1907)", () => {
     ) as HTMLElement;
     expect(custom).not.toBeNull();
     expect(custom.getAttribute("role")).toBeNull();
+  });
+
+  it("clamps min/max size limits even when constraints omit minMaxSize", () => {
+    const onResize = jest.fn();
+    const { container } = renderGrid(
+      [{ i: "a", x: 0, y: 0, w: 2, h: 2, minW: 2, maxW: 3, minH: 2, maxH: 3 }],
+      {
+        handles: ["se"],
+        constraints: [gridBounds],
+        onResize
+      }
+    );
+    const handle = container.querySelector(
+      ".react-resizable-handle-se"
+    ) as HTMLElement;
+    const item = container.querySelector('[data-id="a"]') as HTMLElement;
+
+    // Lower bounds block shrinking below minW/minH.
+    act(() => {
+      fireEvent.keyDown(handle, { key: "ArrowLeft" });
+      fireEvent.keyDown(handle, { key: "ArrowUp" });
+    });
+    expect(onResize).not.toHaveBeenCalled();
+
+    // Growing to maxW=3, maxH=3 succeeds; growing past max is blocked.
+    act(() => {
+      fireEvent.keyDown(handle, { key: "ArrowRight" });
+    });
+    act(() => {
+      fireEvent.keyDown(handle, { key: "ArrowDown" });
+    });
+    expect(item.style.width).toBe("300px");
+    expect(item.style.height).toBe("300px");
+
+    onResize.mockClear();
+    act(() => {
+      fireEvent.keyDown(handle, { key: "ArrowRight" });
+      fireEvent.keyDown(handle, { key: "ArrowDown" });
+    });
+    expect(onResize).not.toHaveBeenCalled();
+  });
+
+  it("measures grid container height (not tile height) for containerBounds", () => {
+    const onResizeStop = jest.fn();
+    const { container } = renderGrid([{ i: "a", x: 0, y: 0, w: 2, h: 2 }], {
+      handles: ["se"],
+      constraints: [containerBounds, minMaxSize],
+      onResizeStop
+    });
+    const geometry = installGridGeometry(container, {
+      width: 1200,
+      height: 600
+    });
+    const handle = container.querySelector(
+      ".react-resizable-handle-se"
+    ) as HTMLElement;
+    const item = container.querySelector('[data-id="a"]') as HTMLElement;
+
+    // Tile is 200px tall inside a 600px grid: ArrowDown must grow to 3 rows (300px).
+    act(() => {
+      fireEvent.keyDown(handle, { key: "ArrowDown" });
+    });
+    expect(onResizeStop).toHaveBeenCalledTimes(1);
+    expect(onResizeStop.mock.calls[0][2]).toMatchObject({ h: 3 });
+    expect(item.style.height).toBe("300px");
+    geometry.uninstall();
+  });
+
+  it("ignores keyboard resize on another item while a drag, pointer resize, or drop preview is active", () => {
+    const onResizeStart = jest.fn();
+    const onResizeStop = jest.fn();
+    const onLayoutChange = jest.fn();
+    const { container } = renderGrid(
+      [
+        { i: "a", x: 0, y: 0, w: 2, h: 2 },
+        { i: "b", x: 4, y: 0, w: 2, h: 2 }
+      ],
+      {
+        compactor: noCompactor,
+        dropEnabled: true,
+        onResizeStart,
+        onResizeStop,
+        onLayoutChange
+      }
+    );
+    onLayoutChange.mockClear();
+    const geometry = installGridGeometry(container, {
+      width: 1200,
+      height: 600
+    });
+    const itemA = container.querySelector('[data-id="a"]') as HTMLElement;
+    const handleA = itemA.querySelector(
+      ".react-resizable-handle-se"
+    ) as HTMLElement;
+    const handleB = container.querySelector(
+      '[data-id="b"] .react-resizable-handle-se'
+    ) as HTMLElement;
+
+    // 1. Active pointer drag on item A: keyboard resize on B must be ignored.
+    act(() => {
+      itemA.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          buttons: 1,
+          clientX: 50,
+          clientY: 50
+        })
+      );
+    });
+    act(() => {
+      document.dispatchEvent(
+        new MouseEvent("mousemove", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          buttons: 1,
+          clientX: 150,
+          clientY: 50
+        })
+      );
+    });
+    expect(container.querySelector(".react-grid-placeholder")).not.toBeNull();
+    act(() => {
+      fireEvent.keyDown(handleB, { key: "ArrowRight" });
+    });
+    expect(onResizeStart).not.toHaveBeenCalled();
+    expect(onLayoutChange).not.toHaveBeenCalled();
+    expect(container.querySelector(".react-grid-placeholder")).not.toBeNull();
+    act(() => {
+      document.dispatchEvent(
+        new MouseEvent("mouseup", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          buttons: 0,
+          clientX: 150,
+          clientY: 50
+        })
+      );
+    });
+
+    // 2. Active pointer resize on item A: keyboard resize on B must not overwrite A's oldItem.
+    onResizeStart.mockClear();
+    onResizeStop.mockClear();
+    act(() => {
+      handleA.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          buttons: 1,
+          clientX: 300,
+          clientY: 200
+        })
+      );
+    });
+    expect(onResizeStart).toHaveBeenCalledTimes(1);
+    act(() => {
+      fireEvent.keyDown(handleB, { key: "ArrowRight" });
+    });
+    expect(onResizeStart).toHaveBeenCalledTimes(1);
+    expect(onResizeStop).not.toHaveBeenCalled();
+    act(() => {
+      document.dispatchEvent(
+        new MouseEvent("mouseup", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          buttons: 0,
+          clientX: 300,
+          clientY: 200
+        })
+      );
+    });
+    expect(onResizeStop).toHaveBeenCalledTimes(1);
+    expect(onResizeStop.mock.calls[0][1]).toMatchObject({ i: "a" });
+
+    // 3. Active external drop preview: keyboard resize must not publish dropping placeholder.
+    onLayoutChange.mockClear();
+    onResizeStart.mockClear();
+    const grid = container.querySelector(".react-grid-layout") as HTMLElement;
+    act(() => {
+      fireEvent.dragOver(grid, { clientX: 50, clientY: 350 });
+    });
+    act(() => {
+      fireEvent.keyDown(handleB, { key: "ArrowRight" });
+    });
+    expect(onResizeStart).not.toHaveBeenCalled();
+    expect(onLayoutChange).not.toHaveBeenCalled();
+    geometry.uninstall();
   });
 });

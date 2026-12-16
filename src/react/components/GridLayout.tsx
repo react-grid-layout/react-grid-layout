@@ -574,6 +574,14 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
   const onResizeStart = useCallback(
     (i: string, _w: number, _h: number, data: GridResizeEvent) => {
+      if (
+        data.e.type === "keydown" &&
+        (oldDragItemRef.current !== null ||
+          oldResizeItemRef.current !== null ||
+          droppingDOMNodeRef.current !== null)
+      ) {
+        return;
+      }
       const l = layoutMapRef.current.get(i);
       if (!l) return;
 
@@ -587,6 +595,9 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
   const onResize = useEvent(
     (i: string, w: number, h: number, data: GridResizeEvent) => {
+      if (data.e.type === "keydown" && oldResizeItemRef.current?.i !== i) {
+        return;
+      }
       const currentLayout = layoutRef.current;
       const { handle, e, node } = data;
       const oldItem = oldResizeItemRef.current;
@@ -668,6 +679,9 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
   const onResizeStop = useEvent(
     (i: string, _w: number, _h: number, data: GridResizeEvent) => {
+      if (data.e.type === "keydown" && oldResizeItemRef.current?.i !== i) {
+        return;
+      }
       const finalLayout = compactor.compact(layoutRef.current, cols);
       const l =
         (layoutRef.current === layout

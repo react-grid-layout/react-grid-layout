@@ -69,10 +69,14 @@ function makeContainer(
   } as unknown as HTMLElement;
 }
 
-function mockComputedStyle(overflowY: string, overflowX = "auto") {
+function mockComputedStyle(
+  overflowY: string,
+  overflowX = "auto",
+  direction = "ltr"
+) {
   const orig = globalThis.getComputedStyle;
   (globalThis as any).getComputedStyle = () =>
-    ({ overflowY, overflowX }) as CSSStyleDeclaration;
+    ({ overflowY, overflowX, direction }) as CSSStyleDeclaration;
   return () => {
     (globalThis as any).getComputedStyle = orig;
   };
@@ -251,6 +255,41 @@ describe("edgeScroll (#2232)", () => {
       rafCallback!();
       expect(container.scrollTop).toBe(0);
       expect(container.scrollLeft).toBe(0);
+
+      controller.stop();
+      restore();
+    });
+
+    it("scrolls horizontally in RTL containers using negative scrollLeft bounds", () => {
+      const restore = mockComputedStyle("visible", "auto", "rtl");
+      // scrollWidth=1000, clientWidth=200 => RTL scrollLeft range is [-800, 0].
+      const container = makeContainer({
+        scrollLeft: 0,
+        scrollWidth: 1000,
+        clientWidth: 200,
+        rect: { top: 0, bottom: 200, left: 0, right: 200 }
+      });
+      const controller = createEdgeScrollController(container);
+
+      // Near left edge from scrollLeft=0: scrolls negatively toward hidden left content.
+      controller.feed(10, 100);
+      rafCallback!();
+      expect(container.scrollLeft).toBe(-12);
+
+      // Near right edge from scrollLeft=-12: scrolls positively back toward 0.
+      controller.feed(190, 100);
+      rafCallback!();
+      expect(container.scrollLeft).toBe(0);
+
+      // Already at physical right limit (0): does not scroll past 0.
+      rafCallback!();
+      expect(container.scrollLeft).toBe(0);
+
+      // Already at physical left limit (-800): does not scroll past -800.
+      container.scrollLeft = -800;
+      controller.feed(10, 100);
+      rafCallback!();
+      expect(container.scrollLeft).toBe(-800);
 
       controller.stop();
       restore();

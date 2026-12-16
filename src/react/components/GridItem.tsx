@@ -568,10 +568,10 @@ function GridItemInner(props: GridItemProps): ReactElement {
     const { w: newW, h: newH } = applySizeConstraints(
       constraints,
       layoutItem,
-      w + dw,
-      h + dh,
+      clamp(w + dw, minW, maxW),
+      clamp(h + dh, minH, maxH),
       logicalHandle,
-      constraintContext(node)
+      constraintContext(elementRef.current ?? node)
     );
     if (newW === w && newH === h) return;
 
