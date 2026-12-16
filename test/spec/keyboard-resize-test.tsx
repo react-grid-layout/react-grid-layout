@@ -630,4 +630,113 @@ describe("keyboard-accessible resize handles (#1907)", () => {
     expect(onResizeStop.mock.calls[0][2]).toMatchObject({ i: "a", w: 3 });
     geometry.uninstall();
   });
+
+  it("releases an active drop preview when dropConfig.enabled becomes false", () => {
+    const onResizeStart = jest.fn();
+    const onResizeStop = jest.fn();
+    const items: Layout = [{ i: "a", x: 0, y: 0, w: 2, h: 2 }];
+    const make = (enabled: boolean) => (
+      <GridLayout
+        width={1200}
+        layout={items}
+        gridConfig={{
+          cols: 12,
+          rowHeight: 100,
+          margin: [0, 0],
+          containerPadding: [0, 0]
+        }}
+        compactor={noCompactor}
+        dropConfig={{ enabled }}
+        onResizeStart={onResizeStart}
+        onResizeStop={onResizeStop}
+      >
+        <div key="a" data-id="a">
+          a
+        </div>
+      </GridLayout>
+    );
+    const { container, rerender } = render(make(true));
+    const geometry = installGridGeometry(container, {
+      width: 1200,
+      height: 600
+    });
+    const grid = container.querySelector(".react-grid-layout") as HTMLElement;
+    const handle = container.querySelector(
+      ".react-resizable-handle-se"
+    ) as HTMLElement;
+
+    act(() => {
+      fireEvent.dragEnter(grid, { clientX: 50, clientY: 350 });
+      fireEvent.dragOver(grid, { clientX: 50, clientY: 350 });
+    });
+    act(() => {
+      fireEvent.keyDown(handle, { key: "ArrowRight" });
+    });
+    expect(onResizeStart).not.toHaveBeenCalled();
+
+    rerender(make(false));
+
+    act(() => {
+      fireEvent.keyDown(handle, { key: "ArrowRight" });
+    });
+    expect(onResizeStart).toHaveBeenCalledTimes(1);
+    expect(onResizeStop).toHaveBeenCalledTimes(1);
+    expect(onResizeStop.mock.calls[0][2]).toMatchObject({ i: "a", w: 3 });
+    geometry.uninstall();
+  });
+
+  it("clears a same-tick rejected drop preview before onDrop and keyboard resize", () => {
+    const onDrop = jest.fn();
+    const onResizeStop = jest.fn();
+    let allow = true;
+    const { container } = render(
+      <GridLayout
+        width={1200}
+        layout={[{ i: "a", x: 0, y: 0, w: 2, h: 2 }]}
+        gridConfig={{
+          cols: 12,
+          rowHeight: 100,
+          margin: [0, 0],
+          containerPadding: [0, 0]
+        }}
+        compactor={noCompactor}
+        dropConfig={{
+          enabled: true,
+          onDragOver: () => (allow ? undefined : false)
+        }}
+        onDrop={onDrop}
+        onResizeStop={onResizeStop}
+      >
+        <div key="a" data-id="a">
+          a
+        </div>
+      </GridLayout>
+    );
+    const geometry = installGridGeometry(container, {
+      width: 1200,
+      height: 600
+    });
+    const grid = container.querySelector(".react-grid-layout") as HTMLElement;
+    const handle = container.querySelector(
+      ".react-resizable-handle-se"
+    ) as HTMLElement;
+
+    act(() => {
+      fireEvent.dragEnter(grid, { clientX: 50, clientY: 350 });
+      fireEvent.dragOver(grid, { clientX: 50, clientY: 350 });
+      allow = false;
+      fireEvent.dragOver(grid, { clientX: 50, clientY: 350 });
+      fireEvent.drop(grid, { clientX: 50, clientY: 350 });
+    });
+
+    expect(onDrop).toHaveBeenCalledTimes(1);
+    expect(onDrop.mock.calls[0][1]).toBeUndefined();
+
+    act(() => {
+      fireEvent.keyDown(handle, { key: "ArrowRight" });
+    });
+    expect(onResizeStop).toHaveBeenCalledTimes(1);
+    expect(onResizeStop.mock.calls[0][2]).toMatchObject({ i: "a", w: 3 });
+    geometry.uninstall();
+  });
 });

@@ -842,10 +842,12 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     if (oldDragItemRef.current?.i === activeId) {
       oldDragItemRef.current = null;
     }
+    if (activeDragRef.current?.i === activeId) {
+      activeDragRef.current = null;
+      setActiveDrag(null);
+    }
     droppingIdRef.current = null;
     setDroppingDOMNode(null);
-    activeDragRef.current = null;
-    setActiveDrag(null);
     setDroppingPosition(undefined);
   }, [droppingItem.i, cols, compactor]);
 
@@ -901,7 +903,9 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       ? drop.onDragOver(e.nativeEvent as DragEvent)
       : onDropDragOverProp(e);
     if (result === false) {
-      if (droppingDOMNode) removeDroppingPlaceholder();
+      if (droppingDOMNode || droppingIdRef.current !== null) {
+        removeDroppingPlaceholder();
+      }
       return false;
     }
     const { dragOffsetX, dragOffsetY, ...overrides } = result ?? {};
@@ -942,7 +946,18 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   // source is outside the grid, and a touch retargets to where it started.
   useEffect(() => {
     const gridEl = gridContainerRef.current;
-    if (!isDroppable || !touchEnabled || !gridEl) return;
+    if (!isDroppable || !touchEnabled || !gridEl) {
+      if (!isDroppable) {
+        dragEnterCounterRef.current = 0;
+      }
+      if (!isDroppable || touchIdRef.current !== null) {
+        touchIdRef.current = null;
+        if (droppingDOMNodeRef.current || droppingIdRef.current !== null) {
+          removeDroppingPlaceholder();
+        }
+      }
+      return;
+    }
 
     const onTouch = (e: TouchEvent) => {
       const { type, target } = e;
@@ -974,7 +989,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         else removeDroppingPlaceholder();
       } else if (over) {
         placeAtRef.current(touch, gridEl, droppingItem, e);
-      } else if (droppingDOMNodeRef.current) {
+      } else if (droppingDOMNodeRef.current || droppingIdRef.current !== null) {
         removeDroppingPlaceholder();
       }
     };
