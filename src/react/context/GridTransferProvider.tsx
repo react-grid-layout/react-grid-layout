@@ -17,6 +17,7 @@ import type {
   PickTargetFn
 } from "../../core/types.js";
 import { devWarn } from "../../core/dev.js";
+import { getDragGrabInfo } from "../components/GridItem.js";
 import {
   GridTransferContext,
   type GridTransferCoordinator,
@@ -83,7 +84,7 @@ function TransferOverlayPortal({
     return coordinator.subscribeOverlay(subscriber);
   }, [coordinator]);
 
-  if (!session || typeof document === "undefined" || !document.body) {
+  if (!session) {
     return null;
   }
 
@@ -203,12 +204,24 @@ export function GridTransferProvider({
       },
 
       start(sourceGridId, item, clientX, clientY, draggedNode) {
-        const rect = draggedNode?.getBoundingClientRect();
-        const width = rect?.width ?? 0;
-        const height = rect?.height ?? 0;
-        const grabOffsetX = rect && width > 0 ? clientX - rect.left : width / 2;
+        // First active transfer owns the coordinator until it finishes/cancels.
+        if (active && active.sourceGridId !== sourceGridId) return;
+        const grab = draggedNode ? getDragGrabInfo(draggedNode) : undefined;
+        const rect = grab ? undefined : draggedNode?.getBoundingClientRect();
+        const width = grab?.width ?? rect?.width ?? 0;
+        const height = grab?.height ?? rect?.height ?? 0;
+        const grabOffsetX =
+          grab !== undefined
+            ? grab.offsetX
+            : rect && width > 0
+              ? clientX - rect.left
+              : width / 2;
         const grabOffsetY =
-          rect && height > 0 ? clientY - rect.top : height / 2;
+          grab !== undefined
+            ? grab.offsetY
+            : rect && height > 0
+              ? clientY - rect.top
+              : height / 2;
 
         active = {
           sourceGridId,
@@ -226,7 +239,8 @@ export function GridTransferProvider({
       },
 
       move(sourceGridId, item, clientX, clientY, draggedNode, event) {
-        if (!active || active.sourceGridId !== sourceGridId) {
+        if (active && active.sourceGridId !== sourceGridId) return false;
+        if (!active) {
           this.start(sourceGridId, item, clientX, clientY, draggedNode);
         }
         const current = active!;
@@ -273,6 +287,7 @@ export function GridTransferProvider({
         draggedNode,
         event
       ): PreparedTransferDrop | null {
+        if (active && active.sourceGridId !== sourceGridId) return null;
         const peer = pickValidPeer(
           sourceGridId,
           item,

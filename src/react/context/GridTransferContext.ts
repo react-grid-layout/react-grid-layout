@@ -22,19 +22,17 @@ export interface PreparedTransferDrop {
   readonly placedItem: LayoutItem;
   readonly finalTargetLayout: Layout;
   readonly targetBreakpoint?: Breakpoint;
-  readonly targetChanged: boolean;
-  /** Step 3: arm pending guard, pre-claim prevLayoutRef, update state/cache. */
+  /** Arm pending guard, pre-claim prevLayoutRef, update target state & cache. */
   commitState(): void;
-  /** Step 4: invoke target's optional `onTransferIn` callback. */
+  /** Invoke target's optional `onTransferIn` callback before `onLayoutChange`. */
   fireTransferIn(fromGridId: string): void;
-  /** Step 5: emit target's `onLayoutChange` directly if `targetChanged`. */
+  /** Emit target's `onLayoutChange` directly if the layout changed. */
   fireLayoutChange(): void;
 }
 
 /** Internal handle registered by each participating `GridLayout`. */
 export interface RegisteredGridTarget extends GridDropTarget {
   readonly hasItem: (itemId: string) => boolean;
-  readonly getBreakpoint: () => Breakpoint | undefined;
   readonly hover: (
     item: LayoutItem,
     clientX: number,
@@ -51,12 +49,6 @@ export interface RegisteredGridTarget extends GridDropTarget {
     draggedNode: HTMLElement | null,
     event: Event
   ) => PreparedTransferDrop | null;
-}
-
-export interface OverlayFrame {
-  readonly session: GridTransferSession | null;
-  readonly x: number;
-  readonly y: number;
 }
 
 export interface OverlaySubscriber {

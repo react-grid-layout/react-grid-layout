@@ -290,8 +290,8 @@ function ResponsiveGridLayoutInner<B extends Breakpoint = string>(
   );
 
   // Synchronous pre-callback cache sync for cross-grid transfers: purges a
-  // transferred-out item from inactive breakpoints before Step 5's
-  // handleLayoutChange merges onto layoutsRef.current.
+  // transferred-out item from inactive breakpoints before handleLayoutChange
+  // merges onto layoutsRef.current.
   const handleTransferCacheSync = useCallback(
     (kind: "in" | "out", item: LayoutItem, nextLayout: Layout) => {
       if (kind === "out") {
@@ -300,10 +300,7 @@ function ResponsiveGridLayoutInner<B extends Breakpoint = string>(
           layoutsRef.current as Record<string, Layout | undefined>
         )) {
           if (!bpLayout) continue;
-          purged[bp] =
-            bp === breakpoint
-              ? nextLayout
-              : bpLayout.filter(l => l.i !== item.i);
+          purged[bp] = bpLayout.filter(l => l.i !== item.i);
         }
         purged[breakpoint] = nextLayout;
         storeLayout(nextLayout, breakpoint, purged as ResponsiveLayouts<B>);

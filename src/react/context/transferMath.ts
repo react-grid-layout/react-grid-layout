@@ -92,13 +92,11 @@ export function computeTransferCell(
     const targetRect = targetEl.getBoundingClientRect();
     const left = Math.max(
       0,
-      (nodeRect.left - targetRect.left) / transformScale +
-        (targetEl.scrollLeft ?? 0)
+      (nodeRect.left - targetRect.left) / transformScale + targetEl.scrollLeft
     );
     const top = Math.max(
       0,
-      (nodeRect.top - targetRect.top) / transformScale +
-        (targetEl.scrollTop ?? 0)
+      (nodeRect.top - targetRect.top) / transformScale + targetEl.scrollTop
     );
     return calcXY(geometry, top, left, w, h);
   }
@@ -140,22 +138,15 @@ export function computeTransferPlacement(
     }
   }
 
-  const entry: LayoutItem = isGhost
-    ? {
-        ...clamped,
-        i: id,
-        x,
-        y: bottom(snapshot),
-        static: false,
-        isDraggable: false,
-        isResizable: false
-      }
-    : {
-        ...clamped,
-        i: id,
-        x,
-        y: bottom(snapshot)
-      };
+  const entry: LayoutItem = {
+    ...clamped,
+    i: id,
+    x,
+    y: bottom(snapshot),
+    ...(isGhost
+      ? { static: false, isDraggable: false, isResizable: false }
+      : null)
+  };
 
   const working = [...cloneLayout(snapshot), entry];
   const moved = moveWithoutMutation(

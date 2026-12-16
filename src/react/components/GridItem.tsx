@@ -161,6 +161,20 @@ function resizeKeyDelta(
   return [0, 0];
 }
 
+export interface DragGrabInfo {
+  readonly offsetX: number;
+  readonly offsetY: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+const dragGrabInfo = new WeakMap<HTMLElement, DragGrabInfo>();
+
+/** Initial pointer-to-node offset captured at mousedown/touchstart (before dragThreshold). */
+export function getDragGrabInfo(node: HTMLElement): DragGrabInfo | undefined {
+  return dragGrabInfo.get(node);
+}
+
 /**
  * Where the drag pointer is: the mouse event itself, or the touch DraggableCore
  * follows, which another finger on the item must not steer.
@@ -311,6 +325,12 @@ function GridItemInner(props: GridItemProps): ReactElement {
 
     const parent = offsetParent.getBoundingClientRect();
     const rect = node.getBoundingClientRect();
+    dragGrabInfo.set(node, {
+      offsetX: rect.width > 0 ? pointer.clientX - rect.left : rect.width / 2,
+      offsetY: rect.height > 0 ? pointer.clientY - rect.top : rect.height / 2,
+      width: rect.width,
+      height: rect.height
+    });
     let { left, top } = rect;
     if (positionStrategy.calcDragPosition) {
       // Page coordinates scaled by the strategy (#2231).
@@ -514,24 +534,27 @@ function GridItemInner(props: GridItemProps): ReactElement {
     resizing ? resizePositionRef.current : null
   );
 
+  // Pause edge auto-scroll while dragging over a peer grid, and recreate it if
+  // the pointer returns to the source grid during the same gesture.
+  useLayoutEffect(() => {
+    if (!dragging) return;
+    if (suppressEdgeScroll && edgeScrollRef.current) {
+      stopEdgeScroll();
+    } else if (
+      !suppressEdgeScroll &&
+      !edgeScrollRef.current &&
+      elementRef.current
+    ) {
+      edgeScrollRef.current = createEdgeScrollController(
+        elementRef.current,
+        touchIdRef.current
+      );
+    }
+  }, [dragging, suppressEdgeScroll]);
+
   // A paint can leave the node ahead of React's last style diff: write the
   // rendered style and restore any live-only keys so React's next diff matches.
-  // Also pause/recreate edge auto-scroll when crossing to/from a peer grid.
   useLayoutEffect(() => {
-    if (dragging) {
-      if (suppressEdgeScroll && edgeScrollRef.current) {
-        stopEdgeScroll();
-      } else if (
-        !suppressEdgeScroll &&
-        !edgeScrollRef.current &&
-        elementRef.current
-      ) {
-        edgeScrollRef.current = createEdgeScrollController(
-          elementRef.current,
-          touchIdRef.current
-        );
-      }
-    }
     const tracked = paintedRef.current;
     if (!tracked || !elementRef.current) return;
     paintedRef.current = null;
