@@ -11,6 +11,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type {
+  GridDropTarget,
   GridTransferEvent,
   GridTransferSession,
   LayoutItem,
@@ -161,10 +162,25 @@ export function GridTransferProvider({
       draggedNode: HTMLElement | null
     ): RegisteredGridTarget | null => {
       if (targets.size <= 1) return null;
-      const allTargets = Array.from(targets.values());
-      const picked = propsRef.current.pickTarget(allTargets, clientX, clientY, {
-        draggedNode
-      });
+      // Expose only the public GridDropTarget contract to custom pickers so
+      // internal mutation handles (hover/leave/prepareDrop) stay private.
+      const publicTargets: GridDropTarget[] = [];
+      for (const target of targets.values()) {
+        publicTargets.push({
+          id: target.id,
+          get element() {
+            return target.element;
+          },
+          getRect: target.getRect,
+          canAccept: target.canAccept
+        });
+      }
+      const picked = propsRef.current.pickTarget(
+        publicTargets,
+        clientX,
+        clientY,
+        { draggedNode }
+      );
       if (!picked || picked.id === sourceGridId) return null;
       const registered = targets.get(picked.id);
       if (!registered) return null;

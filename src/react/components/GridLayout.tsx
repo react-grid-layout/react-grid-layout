@@ -605,13 +605,18 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         itemId !== transferGhostRef.current?.i &&
         layoutMapRef.current.has(itemId),
       isBusy: () =>
-        oldResizeItemRef.current !== null || oldDragItemRef.current !== null,
+        oldResizeItemRef.current !== null ||
+        oldDragItemRef.current !== null ||
+        droppingDOMNodeRef.current !== null ||
+        droppingIdRef.current !== null,
       hover(item, clientX, clientY, draggedNode, event) {
         const gridEl = gridContainerRef.current;
         if (
           !gridEl ||
           oldResizeItemRef.current !== null ||
-          oldDragItemRef.current !== null
+          oldDragItemRef.current !== null ||
+          droppingDOMNodeRef.current !== null ||
+          droppingIdRef.current !== null
         ) {
           return;
         }
@@ -757,7 +762,9 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         if (
           !gridEl ||
           oldResizeItemRef.current !== null ||
-          oldDragItemRef.current !== null
+          oldDragItemRef.current !== null ||
+          droppingDOMNodeRef.current !== null ||
+          droppingIdRef.current !== null
         ) {
           return null;
         }
@@ -921,6 +928,32 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     transferGridId,
     resetSourceTransfer
   ]);
+
+  // If the dragged child unmounts during an active cross-grid transfer while
+  // the source grid stays mounted, DraggableCore removes its listeners without
+  // calling onStop. Cancel the matching transfer gesture and clear drag state
+  // so the coordinator and target preview are released and layout sync resumes.
+  useEffect(() => {
+    const gid = activeGestureIdRef.current;
+    const draggedId = oldDragItemRef.current?.i;
+    if (gid === null || !draggedId || droppingIdRef.current === draggedId) {
+      return;
+    }
+    let stillPresent = false;
+    eachChild(children, key => {
+      if (key === draggedId) stillPresent = true;
+    });
+    if (stillPresent) return;
+    if (transferGridId && coordinator) {
+      coordinator.cancel(transferGridId, gid);
+    }
+    resetSourceTransfer();
+    settledRef.current = null;
+    oldDragItemRef.current = null;
+    horizontalDragBaseRef.current = null;
+    activeDragRef.current = null;
+    setActiveDrag(null);
+  }, [children, coordinator, transferGridId, resetSourceTransfer]);
 
   const move = useCallback(
     (from: Layout, item: LayoutItem, x: number, y: number) =>
@@ -1673,6 +1706,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     xy: { x: number; y: number },
     hasPlaceholder: boolean
   ) => {
+    if (transferGhostRef.current !== null) return;
     // Move the dropping item to the hovered cell the way a drag does, so it
     // pushes the items it lands on (#2313), and keep its layout entry on the
     // latest cell so commitDrop/onDrop reads it (#2284). The compactor writes
@@ -1748,6 +1782,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   /** Find the placed item, clear the placeholder, fire onDrop. */
   const commitDrop = useCallback(
     (nativeEvent: Event) => {
+      if (transferGhostRef.current !== null) return;
       const current = layoutRef.current;
       const activeId = droppingIdRef.current ?? droppingItem.i;
       const item = current.find(l => l.i === activeId);
@@ -1788,6 +1823,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   const handleDragOver = (e: ReactDragEvent): void | false => {
     e.preventDefault();
     e.stopPropagation();
+    if (transferGhostRef.current !== null) return false;
 
     const target = e.nativeEvent.target as HTMLElement | null;
     if (isFirefox && !target?.classList.contains(layoutClassName)) return false;

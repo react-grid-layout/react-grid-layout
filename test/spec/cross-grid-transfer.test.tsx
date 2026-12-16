@@ -3145,6 +3145,7 @@ describe("GridTransferProvider & cross-grid transfer", () => {
   it("does not let an external-drop placeholder claim or wedge the transfer coordinator", () => {
     const onTransfer = jest.fn();
     const onDrop = jest.fn();
+    const onDragStart = jest.fn();
 
     const { container } = render(
       <GridTransferProvider onTransfer={onTransfer}>
@@ -3158,6 +3159,7 @@ describe("GridTransferProvider & cross-grid transfer", () => {
           }}
           layout={[{ i: "a", x: 0, y: 0, w: 2, h: 1 }]}
           transferConfig={{ gridId: "left" }}
+          onDragStart={onDragStart}
           onDrop={onDrop}
         >
           <div key="a" data-id="a">
@@ -3176,10 +3178,17 @@ describe("GridTransferProvider & cross-grid transfer", () => {
     );
     const { leftGrid } = setupTwoGridGeometry(container);
 
-    // Perform an external HTML5 dragOver + drop on leftGrid.
+    // Flush dragEnter + dragOver first so the placeholder commits and runs its
+    // drag-start effect before drop removes it.
     act(() => {
       fireEvent.dragEnter(leftGrid);
       fireEvent.dragOver(leftGrid, { clientX: 50, clientY: 50 });
+    });
+    expect(onDragStart.mock.calls.some(call => call[1]?.i === "__drop__")).toBe(
+      true
+    );
+
+    act(() => {
       fireEvent.drop(leftGrid, { clientX: 50, clientY: 50 });
     });
     expect(onDrop).toHaveBeenCalledTimes(1);
@@ -3449,6 +3458,200 @@ describe("GridTransferProvider & cross-grid transfer", () => {
     } finally {
       warnSpy.mockRestore();
     }
+  });
+
+  it("cancels the transfer and releases the coordinator when the dragged child unmounts mid-drag", () => {
+    const onTransfer = jest.fn();
+    let removeItemA!: () => void;
+
+    function App() {
+      const [left, setLeft] = useState<Layout>([
+        { i: "a", x: 0, y: 0, w: 2, h: 1 },
+        { i: "b", x: 2, y: 0, w: 2, h: 1 }
+      ]);
+      removeItemA = () => setLeft([{ i: "b", x: 0, y: 0, w: 2, h: 1 }]);
+      return (
+        <GridTransferProvider onTransfer={onTransfer}>
+          <GridLayout
+            width={400}
+            gridConfig={baseGridConfig}
+            dragConfig={{ threshold: 0 }}
+            layout={left}
+            transferConfig={{ gridId: "left" }}
+          >
+            {left.map(it => (
+              <div key={it.i} data-id={it.i}>
+                {it.i}
+              </div>
+            ))}
+          </GridLayout>
+          <GridLayout
+            width={400}
+            gridConfig={baseGridConfig}
+            layout={[]}
+            transferConfig={{ gridId: "right" }}
+          >
+            {[]}
+          </GridLayout>
+        </GridTransferProvider>
+      );
+    }
+
+    const { container } = render(<App />);
+    const { leftGrid, rightGrid } = setupTwoGridGeometry(container);
+
+    const itemA = leftGrid.querySelector('[data-id="a"]') as HTMLElement;
+    mouse(itemA, "mousedown", 50, 50);
+    mouse(document, "mousemove", 600, 50);
+    expect(rightGrid.querySelectorAll(".react-grid-placeholder")).toHaveLength(
+      1
+    );
+
+    // Remove dragged child "a" while source grid stays mounted.
+    act(() => removeItemA());
+    expect(rightGrid.querySelectorAll(".react-grid-placeholder")).toHaveLength(
+      0
+    );
+
+    // Next drag on item "b" must succeed cleanly.
+    const itemB = leftGrid.querySelector('[data-id="b"]') as HTMLElement;
+    mouse(itemB, "mousedown", 50, 50);
+    mouse(document, "mousemove", 600, 50);
+    mouse(document, "mouseup", 600, 50);
+    expect(onTransfer).toHaveBeenCalledTimes(1);
+    expect(onTransfer.mock.calls[0]![0].item.i).toBe("b");
+  });
+
+  it("clamps pending transfer minW when switching to a narrower saved ResponsiveGridLayout breakpoint", () => {
+    let switchWidth!: (w: number) => void;
+    const rightLayoutsLog: Layout[] = [];
+
+    function App() {
+      const [width, setWidth] = useState(1200);
+      switchWidth = setWidth;
+      return (
+        <GridTransferProvider>
+          <ResponsiveGridLayout
+            width={width}
+            breakpoints={{ lg: 1000, sm: 0 }}
+            cols={{ lg: 4, sm: 2 }}
+            rowHeight={100}
+            margin={[0, 0]}
+            containerPadding={[0, 0]}
+            dragConfig={{ threshold: 0 }}
+            layouts={{
+              lg: [{ i: "wide", x: 0, y: 0, w: 4, minW: 4, h: 1 }],
+              sm: [{ i: "wide", x: 0, y: 0, w: 2, minW: 2, h: 1 }]
+            }}
+            transferConfig={{ gridId: "r-left" }}
+          >
+            <div key="wide" data-id="wide">
+              wide
+            </div>
+          </ResponsiveGridLayout>
+          <ResponsiveGridLayout
+            width={width}
+            breakpoints={{ lg: 1000, sm: 0 }}
+            cols={{ lg: 4, sm: 2 }}
+            rowHeight={100}
+            margin={[0, 0]}
+            containerPadding={[0, 0]}
+            dragConfig={{ threshold: 0 }}
+            layouts={{
+              lg: [{ i: "c", x: 0, y: 0, w: 2, h: 1 }],
+              sm: [{ i: "c", x: 0, y: 0, w: 2, h: 1 }]
+            }}
+            transferConfig={{ gridId: "r-right" }}
+            onLayoutChange={l => rightLayoutsLog.push(l)}
+          >
+            <div key="c" data-id="c">
+              c
+            </div>
+          </ResponsiveGridLayout>
+        </GridTransferProvider>
+      );
+    }
+
+    const { container } = render(<App />);
+    const { leftGrid } = setupTwoGridGeometry(container);
+
+    const wide = leftGrid.querySelector('[data-id="wide"]') as HTMLElement;
+    mouse(wide, "mousedown", 50, 50);
+    mouse(document, "mousemove", 600, 150);
+    mouse(document, "mouseup", 600, 150);
+
+    const before = rightLayoutsLog.length;
+    act(() => switchWidth(500));
+    expect(rightLayoutsLog.length).toBeGreaterThan(before);
+    const wideInSm = rightLayoutsLog[rightLayoutsLog.length - 1]!.find(
+      it => it.i === "wide"
+    );
+    expect(wideInSm).toMatchObject({ w: 2, minW: 2 });
+  });
+
+  it("exposes only public GridDropTarget fields to custom pickTarget and blocks external drop during preview", () => {
+    let seenTargetKeys: string[][] = [];
+    const onDrop = jest.fn();
+
+    const { container } = render(
+      <GridTransferProvider
+        pickTarget={(targets, x, y, opts) => {
+          seenTargetKeys = targets.map(t => Object.keys(t).sort());
+          return pickTarget(targets, x, y, opts);
+        }}
+      >
+        <GridLayout
+          width={400}
+          gridConfig={baseGridConfig}
+          dragConfig={{ threshold: 0 }}
+          layout={[{ i: "a", x: 0, y: 0, w: 2, h: 1 }]}
+          transferConfig={{ gridId: "left" }}
+        >
+          <div key="a" data-id="a">
+            a
+          </div>
+        </GridLayout>
+        <GridLayout
+          width={400}
+          gridConfig={baseGridConfig}
+          dropConfig={{
+            enabled: true,
+            defaultItem: { i: "__drop__", w: 1, h: 1 }
+          }}
+          layout={[{ i: "c", x: 0, y: 0, w: 2, h: 1 }]}
+          transferConfig={{ gridId: "right" }}
+          onDrop={onDrop}
+        >
+          <div key="c" data-id="c">
+            c
+          </div>
+        </GridLayout>
+      </GridTransferProvider>
+    );
+    const { leftGrid, rightGrid } = setupTwoGridGeometry(container);
+
+    const itemA = leftGrid.querySelector('[data-id="a"]') as HTMLElement;
+    mouse(itemA, "mousedown", 50, 50);
+    mouse(document, "mousemove", 750, 50);
+    expect(rightGrid.querySelectorAll(".react-grid-placeholder")).toHaveLength(
+      1
+    );
+    expect(seenTargetKeys.length).toBe(2);
+    for (const keys of seenTargetKeys) {
+      expect(keys).toEqual(["canAccept", "element", "getRect", "id"]);
+    }
+
+    // External drop must be blocked while a transfer preview is active on rightGrid.
+    act(() => {
+      fireEvent.dragEnter(rightGrid);
+      fireEvent.dragOver(rightGrid, { clientX: 600, clientY: 150 });
+    });
+    act(() => {
+      fireEvent.drop(rightGrid, { clientX: 600, clientY: 150 });
+    });
+    expect(onDrop).not.toHaveBeenCalled();
+
+    mouse(document, "mouseup", 50, 50);
   });
 
   it("exports GridTransferProvider and pickTarget from index-dev.js for examples", async () => {
