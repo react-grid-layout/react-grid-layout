@@ -1189,9 +1189,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       oldDragItemRef.current = null;
       horizontalDragBaseRef.current = null;
       activeDragRef.current = null;
-      if (overPeerRef.current || sourcePreDragLayoutRef.current !== null) {
-        resetSourceTransfer();
-      }
+      resetSourceTransfer();
       setActiveDrag(null);
       setLayout(finalLayout);
       notifyLayoutChange(finalLayout);
