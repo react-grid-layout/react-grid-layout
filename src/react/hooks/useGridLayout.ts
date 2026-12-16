@@ -12,10 +12,15 @@ import {
   bottom,
   getLayoutItem
 } from "../../core/layout.js";
-import { moveWithoutMutation } from "../../core/interaction/resolveDrag.js";
+import {
+  createHorizontalDragBase,
+  moveWithoutMutation,
+  resolveHorizontalDrag,
+  type HorizontalDragBase
+} from "../../core/interaction/resolveDrag.js";
 import { boundLayoutInput } from "../../core/validation.js";
 import { verticalCompactor } from "../../core/compactors.js";
-import { deepEqual } from "../utils.js";
+import { deepEqual, sameCompactor } from "../utils.js";
 
 export interface DragState {
   activeDrag: LayoutItem | null;
@@ -98,6 +103,8 @@ export function useGridLayout({
   compactor = verticalCompactor
 }: UseGridLayoutOptions): UseGridLayoutResult {
   const isDraggingRef = useRef(false);
+  const horizontalDragBaseRef = useRef<HorizontalDragBase | null>(null);
+  const prevHorizontalConfigRef = useRef({ compactor, cols, preventCollision });
   // RGL_W002/W007 warn once per hook instance, not per setLayout or drop.
   const warnScope = useRef({}).current;
 
@@ -137,8 +144,34 @@ export function useGridLayout({
     onLayoutChange?.(layout);
   }, [layout, onLayoutChange]);
 
+  useEffect(() => {
+    const prev = prevHorizontalConfigRef.current;
+    if (
+      cols !== prev.cols ||
+      preventCollision !== prev.preventCollision ||
+      !sameCompactor(compactor, prev.compactor)
+    ) {
+      horizontalDragBaseRef.current = null;
+      prevHorizontalConfigRef.current = { compactor, cols, preventCollision };
+    }
+  }, [compactor, cols, preventCollision]);
+
   const moveAndCompact = useCallback(
     (itemId: string, x: number, y: number): Layout | null => {
+      const hBase = horizontalDragBaseRef.current;
+      if (
+        hBase &&
+        hBase.oldItem.i === itemId &&
+        hBase.cols === cols &&
+        hBase.owned.has(layout) &&
+        sameCompactor(hBase.compactor, compactor) &&
+        compactor.type === "horizontal" &&
+        !preventCollision &&
+        !compactor.preventCollision &&
+        !compactor.allowOverlap
+      ) {
+        return resolveHorizontalDrag(hBase, x, y, compactor, cols).compacted;
+      }
       const item = getLayoutItem(layout, itemId);
       if (!item) return null;
       const moved = moveWithoutMutation(
@@ -160,7 +193,18 @@ export function useGridLayout({
     (itemId: string, x: number, y: number): LayoutItem | null => {
       const item = getLayoutItem(layout, itemId);
       if (!item) return null;
+      const nextBase =
+        compactor.type === "horizontal"
+          ? createHorizontalDragBase(
+              layout,
+              item,
+              compactor,
+              cols,
+              preventCollision
+            )
+          : null;
       isDraggingRef.current = true;
+      horizontalDragBaseRef.current = nextBase;
       const activeDrag = {
         ...cloneLayoutItem(item),
         x,
@@ -175,7 +219,7 @@ export function useGridLayout({
       });
       return activeDrag;
     },
-    [layout]
+    [layout, compactor, cols, preventCollision]
   );
 
   const onDrag = useCallback<Move>(
@@ -194,6 +238,7 @@ export function useGridLayout({
   const onDragStop = useCallback<Move>(
     (id, x, y) => {
       const compacted = moveAndCompact(id, x, y);
+      horizontalDragBaseRef.current = null;
       if (!compacted) return;
       isDraggingRef.current = false;
       setDragState(IDLE_DRAG);

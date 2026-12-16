@@ -1,4 +1,5 @@
-import { moveElement } from "../../src/core/layout";
+import { moveElement, cloneLayout } from "../../src/core/layout";
+import { verticalCompactor } from "../../src/core/compactors";
 import type { CompactType, LayoutItem } from "../../src/core/types";
 import { copy } from "../golden/capture";
 import { mulberry32 } from "../golden/rng";
@@ -124,5 +125,55 @@ describe("moveElement matches the pre-index implementation", () => {
       };
       expect(run(moveElement)).toBe(run(legacyMoveElement));
     }
+  });
+});
+
+describe("vertical drag regressions (#2053, #2151)", () => {
+  it("swaps a small item dragged down over a tall item without waiting for its bottom (#2053)", () => {
+    for (const tallH of [6, 10]) {
+      let layout: LayoutItem[] = [
+        { i: "small", x: 0, y: 0, w: 2, h: 1 },
+        { i: "tall", x: 0, y: 1, w: 2, h: tallH }
+      ];
+      let swapY: number | null = null;
+      for (let y = 1; y <= 1 + tallH; y++) {
+        const item = layout.find(l => l.i === "small")!;
+        layout = verticalCompactor.compact(
+          moveElement(layout, item, 0, y, true, false, "vertical", 12, false),
+          12
+        ) as LayoutItem[];
+        if (
+          swapY === null &&
+          layout.find(l => l.i === "small")!.y >
+            layout.find(l => l.i === "tall")!.y
+        ) {
+          swapY = y;
+        }
+      }
+      // v1.4.1's collidesWith.y + 1 bug delayed this to y=7 (h=6) and y=11 (h=10).
+      expect(swapY).toBe(3);
+    }
+  });
+
+  it("preserves vertical stack order when dragging down and back up (#2151)", () => {
+    const initial: LayoutItem[] = [
+      { i: "1", x: 0, y: 0, w: 4, h: 2 },
+      { i: "2", x: 4, y: 0, w: 4, h: 2 },
+      { i: "7", x: 0, y: 2, w: 2, h: 2 },
+      { i: "8", x: 2, y: 2, w: 2, h: 2 },
+      { i: "13", x: 0, y: 4, w: 2, h: 2 },
+      { i: "14", x: 2, y: 4, w: 2, h: 2 }
+    ];
+    let layout = cloneLayout(initial);
+    for (const y of [1, 2, 1, 0]) {
+      const item = layout.find(l => l.i === "1")!;
+      layout = verticalCompactor.compact(
+        moveElement(layout, item, 0, y, true, false, "vertical", 12, false),
+        12
+      ) as LayoutItem[];
+    }
+    expect(layout.map(({ i, x, y }) => ({ i, x, y }))).toEqual(
+      initial.map(({ i, x, y }) => ({ i, x, y }))
+    );
   });
 });

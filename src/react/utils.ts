@@ -27,6 +27,22 @@ export const useWarningScope = (): object => useRef({}).current;
 const hasOwn = (o: object, key: string) =>
   Object.prototype.hasOwnProperty.call(o, key);
 
+/**
+ * Whether swapping one compactor for the other needs no re-sync (RX-8b). A
+ * class compactor's `compact` may read instance state: compare those by identity.
+ */
+export function sameCompactor(a: Compactor, b: Compactor): boolean {
+  return (
+    a === b ||
+    (a.type === b.type &&
+      a.allowOverlap === b.allowOverlap &&
+      a.preventCollision === b.preventCollision &&
+      a.compact === b.compact &&
+      hasOwn(a, "compact") &&
+      hasOwn(b, "compact"))
+  );
+}
+
 /** Structural equality for layouts, breakpoint maps and config objects. */
 export function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b || (a !== a && b !== b)) return true;
