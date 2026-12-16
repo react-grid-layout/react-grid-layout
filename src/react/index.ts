@@ -24,6 +24,11 @@ export {
   DEFAULT_BREAKPOINTS,
   DEFAULT_COLS
 } from "./hooks/useResponsiveLayout.js";
+export {
+  GridTransferProvider,
+  type GridTransferProviderProps
+} from "./context/GridTransferProvider.js";
+export { pickTarget } from "./context/pickTarget.js";
 export type {
   Layout,
   LayoutItem,
@@ -37,7 +42,12 @@ export type {
   ResizeHandleAxis,
   GridDragEvent,
   GridResizeEvent,
-  EventCallback
+  EventCallback,
+  GridDropTarget,
+  GridTransferSession,
+  GridTransferEvent,
+  TransferConfig,
+  PickTargetFn
 } from "../core/types.js";
 export {
   cloneLayout,

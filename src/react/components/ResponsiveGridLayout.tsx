@@ -9,6 +9,7 @@ import React, {
 
 import type {
   Layout,
+  LayoutItem,
   Breakpoint,
   Breakpoints,
   ResponsiveLayouts,
@@ -288,6 +289,32 @@ function ResponsiveGridLayoutInner<B extends Breakpoint = string>(
     [breakpoint, onLayoutChange]
   );
 
+  // Synchronous pre-callback cache sync for cross-grid transfers: purges a
+  // transferred-out item from inactive breakpoints before Step 5's
+  // handleLayoutChange merges onto layoutsRef.current.
+  const handleTransferCacheSync = useCallback(
+    (kind: "in" | "out", item: LayoutItem, nextLayout: Layout) => {
+      if (kind === "out") {
+        const purged: Record<string, Layout> = {};
+        for (const [bp, bpLayout] of Object.entries(
+          layoutsRef.current as Record<string, Layout | undefined>
+        )) {
+          if (!bpLayout) continue;
+          purged[bp] =
+            bp === breakpoint
+              ? nextLayout
+              : bpLayout.filter(l => l.i !== item.i);
+        }
+        purged[breakpoint] = nextLayout;
+        storeLayout(nextLayout, breakpoint, purged as ResponsiveLayouts<B>);
+      } else {
+        storeLayout(nextLayout, breakpoint);
+      }
+    },
+    // oxlint-disable-next-line react/exhaustive-deps
+    [breakpoint]
+  );
+
   const currentMargin = useMemo(
     () => indentation(propMargin, breakpoint),
     [propMargin, breakpoint]
@@ -327,6 +354,10 @@ function ResponsiveGridLayoutInner<B extends Breakpoint = string>(
       onLayoutChange={handleLayoutChange}
       layout={effectiveLayout}
       warnScope={warnScope}
+      _transferBreakpoint={restProps.transferConfig ? breakpoint : undefined}
+      _onTransferCacheSync={
+        restProps.transferConfig ? handleTransferCacheSync : undefined
+      }
     >
       {children}
     </GridLayoutCore>

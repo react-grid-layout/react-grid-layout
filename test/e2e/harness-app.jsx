@@ -1,6 +1,10 @@
 import * as React from "react";
 import { createRoot } from "react-dom/client";
-import GridLayout, { Responsive, getCompactor } from "react-grid-layout";
+import GridLayout, {
+  Responsive,
+  GridTransferProvider,
+  getCompactor
+} from "react-grid-layout";
 import {
   absoluteStrategy,
   transformStrategy,
@@ -118,7 +122,111 @@ const handlers = Object.fromEntries(
   ].map(name => [name, (...args) => record(name, ...args)])
 );
 
+function CrossGridScenario({ overflow }) {
+  const [left, setLeft] = React.useState([
+    { i: "a", x: 0, y: 0, w: 2, h: 1 },
+    { i: "b", x: 2, y: 0, w: 2, h: 1 }
+  ]);
+  const [right, setRight] = React.useState([
+    { i: "c", x: 0, y: 0, w: 2, h: 1 }
+  ]);
+  React.useEffect(() => {
+    api.ready = true;
+  }, []);
+  const gridCfg = {
+    cols: 4,
+    rowHeight: 80,
+    margin: [10, 10],
+    containerPadding: [10, 10]
+  };
+  return (
+    <>
+      <style>
+        {
+          "body { margin: 0; } .react-grid-item, .react-grid-placeholder { transition: none !important; } [data-item] { background: #ddd; border: 1px solid #888; } .transfer-row { display: flex; gap: 40px; padding: 16px; } .grid-box { width: 380px; border: 1px solid #aaa; min-height: 260px; } .grid-box.scroll { overflow: auto; height: 220px; }"
+        }
+      </style>
+      <GridTransferProvider
+        onTransfer={ev => {
+          if (ev.fromGridId === "left" && ev.toGridId === "right") {
+            setLeft(ev.sourceLayout);
+            setRight(ev.targetLayout);
+          } else {
+            setRight(ev.sourceLayout);
+            setLeft(ev.targetLayout);
+          }
+        }}
+        renderOverlay={
+          overflow
+            ? session => (
+                <div
+                  data-testid="transfer-overlay-box"
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    background: "rgba(59, 130, 246, 0.85)",
+                    color: "#fff",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center"
+                  }}
+                >
+                  {session.item.i}
+                </div>
+              )
+            : undefined
+        }
+      >
+        <div className="transfer-row">
+          <div
+            id="grid-left"
+            className={overflow ? "grid-box scroll" : "grid-box"}
+          >
+            <GridLayout
+              width={360}
+              gridConfig={gridCfg}
+              dragConfig={{ threshold: 0 }}
+              layout={left}
+              transferConfig={{ gridId: "left" }}
+              onLayoutChange={setLeft}
+              style={{ minHeight: 240 }}
+            >
+              {left.map(it => (
+                <div key={it.i} data-item={it.i}>
+                  {it.i}
+                </div>
+              ))}
+            </GridLayout>
+          </div>
+          <div id="grid-right" className="grid-box">
+            <GridLayout
+              width={360}
+              gridConfig={gridCfg}
+              dragConfig={{ threshold: 0 }}
+              layout={right}
+              transferConfig={{ gridId: "right" }}
+              onLayoutChange={setRight}
+              style={{ minHeight: 240 }}
+            >
+              {right.map(it => (
+                <div key={it.i} data-item={it.i}>
+                  {it.i}
+                </div>
+              ))}
+            </GridLayout>
+          </div>
+        </div>
+      </GridTransferProvider>
+    </>
+  );
+}
+
 function ScenarioApp() {
+  if (id === "cross-grid-transfer" || id === "cross-grid-transfer-overflow") {
+    return (
+      <CrossGridScenario overflow={id === "cross-grid-transfer-overflow"} />
+    );
+  }
   const responsive = id === "breakpoint-crossing";
   const [width, setWidth] = React.useState(
     responsive ? window.innerWidth : 600 + (padded ? 40 : 0)

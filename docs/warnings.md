@@ -181,6 +181,25 @@ drag. This usually means `onDrop` kept the dropped item's id. Give the new item
 its own id there, or set `dropConfig.defaultItem.i` to an id no item uses.
 Legacy grids warn too, because the removal happens there as well.
 
+### RGL_W019: transferConfig without GridTransferProvider
+
+`transferConfig` was passed to a `GridLayout` or `ResponsiveGridLayout` that has
+no `<GridTransferProvider>` ancestor. The grid falls back to normal single-grid
+dragging. Wrap participating grids in a shared `<GridTransferProvider>`.
+
+### RGL_W020: duplicate gridId in GridTransferProvider
+
+Two mounted grids registered the same `transferConfig.gridId` under one
+`<GridTransferProvider>`. The first registration wins; give every participating
+grid a unique `gridId`.
+
+### RGL_W021: transferred child not adopted or removed
+
+A cross-grid transfer committed, but the host did not add the transferred child
+to the target grid's `children` (or remove it from the source grid's `children`)
+before the next drag or resize gesture started. Update both grids' `children` in
+`<GridTransferProvider onTransfer>` (or per-grid `onTransferIn`/`onTransferOut`).
+
 ## Announced for 3.0, no code
 
 `moveElement`, `moveElementAwayFromCollision`, `compactItemVertical`,

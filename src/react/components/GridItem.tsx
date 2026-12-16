@@ -108,6 +108,10 @@ export interface GridItemProps extends PositionParams {
   onResizeStart?: GridItemCallback<GridResizeEvent>;
   onResize?: GridItemCallback<GridResizeEvent>;
   onResizeStop?: GridItemCallback<GridResizeEvent>;
+  /** Pause edge auto-scroll while dragging over a peer grid. */
+  suppressEdgeScroll?: boolean;
+  /** Hide the in-grid dragged item while GridTransferProvider renders a portal overlay. */
+  hideForOverlay?: boolean;
 }
 
 const UNITLESS = new Set([
@@ -161,7 +165,7 @@ function resizeKeyDelta(
  * Where the drag pointer is: the mouse event itself, or the touch DraggableCore
  * follows, which another finger on the item must not steer.
  */
-function pointerOf(e: unknown, touchId?: number): Pointer | undefined {
+export function pointerOf(e: unknown, touchId?: number): Pointer | undefined {
   const { targetTouches, changedTouches } = e as Partial<TouchEvent>;
   if (!targetTouches && !changedTouches) return e as Pointer;
   const touches = [
@@ -231,7 +235,9 @@ function GridItemInner(props: GridItemProps): ReactElement {
     layout = NO_LAYOUT,
     onDragStart: onDragStartProp,
     onDrag: onDragProp,
-    onDragStop: onDragStopProp
+    onDragStop: onDragStopProp,
+    suppressEdgeScroll,
+    hideForOverlay
   } = props;
   const { cols, containerWidth, margin, rowHeight, maxRows } = props;
 
@@ -390,7 +396,9 @@ function GridItemInner(props: GridItemProps): ReactElement {
       });
     }
 
-    edgeScrollRef.current?.feed(pointer.clientX, pointer.clientY);
+    if (!suppressEdgeScroll) {
+      edgeScrollRef.current?.feed(pointer.clientX, pointer.clientY);
+    }
 
     let top = dragPositionRef.current.top + moveY;
     let left = dragPositionRef.current.left + moveX;
@@ -508,7 +516,22 @@ function GridItemInner(props: GridItemProps): ReactElement {
 
   // A paint can leave the node ahead of React's last style diff: write the
   // rendered style and restore any live-only keys so React's next diff matches.
+  // Also pause/recreate edge auto-scroll when crossing to/from a peer grid.
   useLayoutEffect(() => {
+    if (dragging) {
+      if (suppressEdgeScroll && edgeScrollRef.current) {
+        stopEdgeScroll();
+      } else if (
+        !suppressEdgeScroll &&
+        !edgeScrollRef.current &&
+        elementRef.current
+      ) {
+        edgeScrollRef.current = createEdgeScrollController(
+          elementRef.current,
+          touchIdRef.current
+        );
+      }
+    }
     const tracked = paintedRef.current;
     if (!tracked || !elementRef.current) return;
     paintedRef.current = null;
@@ -679,7 +702,8 @@ function GridItemInner(props: GridItemProps): ReactElement {
           style: {
             ...style,
             ...childProps.style,
-            ...positionStrategy.calcStyle(pos)
+            ...positionStrategy.calcStyle(pos),
+            ...(dragging && hideForOverlay ? { opacity: 0 } : null)
           }
         } as Record<string, unknown>)}
       </Resizable>
@@ -704,6 +728,7 @@ const MEMO_KEYS = [
   ...["transformScale", "isDraggable", "isResizable", "isBounded"],
   ...["allowMobileScroll", "dragEnableUserSelectHack", "cssTransforms"],
   ...["resizeEnableUserSelectHack", "droppingPosition"],
+  ...["suppressEdgeScroll", "hideForOverlay"],
   ...["onDrag", "onDragStop", "onResize", "onResizeStop"]
 ] as (keyof GridItemProps)[];
 

@@ -281,6 +281,79 @@ export const defaultDropConfig: DropConfig = {
   touchDragSource: "[data-rgl-draggable]"
 };
 
+/** Drop target registered with `GridTransferProvider`. */
+export interface GridDropTarget {
+  readonly id: string;
+  readonly element?: HTMLElement | null;
+  getRect(): DOMRect | null;
+  canAccept?(item: LayoutItem, fromGridId: string): boolean;
+}
+
+/** Reactive session metadata passed to `GridTransferProviderProps.renderOverlay`. */
+export interface GridTransferSession {
+  readonly item: LayoutItem;
+  readonly sourceGridId: string;
+  readonly overGridId: string | null;
+  /** Rendered viewport CSS pixels from the dragged node's bounding rect. */
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Atomic transfer event emitted once per committed cross-grid move. */
+export interface GridTransferEvent {
+  /** Placed item in the target grid (clamped to target bounds). */
+  readonly item: LayoutItem;
+  /** Original item as it was in the source grid before the transfer. */
+  readonly previousItem: LayoutItem;
+  readonly fromGridId: string;
+  readonly toGridId: string;
+  /** Compacted layout for the source grid with the item removed. */
+  readonly sourceLayout: Layout;
+  /** Compacted layout for the target grid with the item inserted. */
+  readonly targetLayout: Layout;
+  readonly sourceBreakpoint?: Breakpoint;
+  readonly targetBreakpoint?: Breakpoint;
+}
+
+/** Cross-grid transfer configuration for a `GridLayout` or `ResponsiveGridLayout`. */
+export interface TransferConfig {
+  /** Unique identifier for this grid within `GridTransferProvider`. */
+  readonly gridId: string;
+  /** Optional predicate to accept or reject incoming items from a peer grid. */
+  readonly canAccept?: (item: LayoutItem, fromGridId: string) => boolean;
+  /**
+   * Optional per-grid callback fired on the source grid before `onLayoutChange`.
+   * Prefer `<GridTransferProvider onTransfer>` when one parent owns both grids.
+   */
+  readonly onTransferOut?: (
+    item: LayoutItem,
+    nextLayout: Layout,
+    toGridId: string
+  ) => void;
+  /**
+   * Optional per-grid callback fired on the target grid before `onLayoutChange`.
+   * Prefer `<GridTransferProvider onTransfer>` when one parent owns both grids.
+   */
+  readonly onTransferIn?: (
+    item: LayoutItem,
+    nextLayout: Layout,
+    fromGridId: string
+  ) => void;
+}
+
+/**
+ * Pure hit-testing function for selecting the topmost target grid at a point.
+ * Receives ALL registered targets (including the source grid) and must not
+ * pre-exclude the source or filter by `canAccept`; the coordinator applies
+ * source-topmost and pick-then-accept checks to the returned winner.
+ */
+export type PickTargetFn = (
+  targets: readonly GridDropTarget[],
+  clientX: number,
+  clientY: number,
+  options?: { draggedNode?: HTMLElement | null }
+) => GridDropTarget | null;
+
 export type Breakpoint = string;
 
 export type Breakpoints<B extends Breakpoint = Breakpoint> = Record<B, number>;
