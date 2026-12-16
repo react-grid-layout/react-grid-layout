@@ -1,26 +1,24 @@
 # Architecture Codemap
 
-> Generated: 2026-08-05 | Token-lean format for LLM context
+> Generated: 2026-12-16 | Base commit: 9fda329e | Token-lean format for LLM context
 
 ## Module Boundaries
 
 ```
 src/
-├── core/          # Pure TS layout algorithms (no React)
-├── react/         # React components + hooks (depends on core)
-├── legacy/        # v1 API wrappers (depends on react + core)
-├── extras/        # Optional fast compactors, GridBackground (depends on core)
+├── core/          # Pure TS layout algorithms, compaction/ & interaction/ (no React)
+├── react/         # React components, hooks, utils.ts (depends on core)
+├── extras/        # Optional fast compactors, wrapCompactor, GridBackground (depends on core)
 └── index.ts       # Main entry: re-exports react + core
 ```
 
-## Package Exports (tsup, 6 entry points)
+## Package Exports (tsup, 5 entry points)
 
 | Import Path                        | Entry               | Contents                              |
 | ---------------------------------- | ------------------- | ------------------------------------- |
 | `react-grid-layout`                | src/index.ts        | Components + hooks + core types       |
 | `react-grid-layout/core`           | src/core/index.ts   | Pure layout algorithms                |
 | `react-grid-layout/react`          | src/react/index.ts  | React bindings only                   |
-| `react-grid-layout/legacy`         | src/legacy/index.ts | v1 API compatibility                  |
 | `react-grid-layout/extras`         | src/extras/index.ts | Fast compactors, wrap, GridBackground |
 | `react-grid-layout/css/styles.css` | css/styles.css      | Grid styles                           |
 
@@ -29,45 +27,36 @@ src/
 - **Builder**: tsup (ESM + CJS + DTS, splitting + treeshake)
 - **Dev server**: webpack-dev-server (port 4002, `RGL_PORT`-configurable)
 - **Unit tests**: Jest + @testing-library/react (jsdom)
-- **E2E**: Playwright against static harness (`make e2e-build` → `yarn playwright test`)
+- **Op-count budgets**: `yarn bench:ops` (`test/bench/baseline.json`, gated on Node 20 in CI)
+- **E2E**: Playwright against static harness (`make e2e-build` -> `yarn playwright test`)
 - **Lint**: oxlint (`.oxlintrc.json`) + Prettier (`yarn fmt:check`)
-- **Package manager**: yarn v1 (lockfile is v1 format; corepack yarn 4 breaks it)
+- **Package manager**: Yarn 4 (Corepack, `nodeLinker: node-modules`, `.yarnrc.yml` preapproves sibling v5 packages)
 
 ## Key Architectural Patterns
 
 - **Composable interfaces**: `GridConfig`, `DragConfig`, `ResizeConfig`, `DropConfig`
 - **Pluggable strategies**: `Compactor`, `PositionStrategy`, `LayoutConstraint`
-- **Immutable layouts**: `type Layout = readonly LayoutItem[]`
-- **Two-layer constraints**: pixel preview (react-resizable) + grid-unit validation (core)
-- **Performance**: CSS transforms default, `React.memo` on GridItem, fast O(n log n) compactors in extras
-- **Edge auto-scroll**: `createEdgeScrollController` rAF loop in GridItem (walks up from the dragged node)
-- **Touch external-drop adapter (#2281)**: document-level touch listeners on GridLayout; translates `touchmove`/`touchend` into the drop pipeline (shared `computeDropPosition` math in dropMath.ts)
+- **Immutable layouts**: `type Layout = readonly LayoutItem[]` with copy-on-write `moveWithoutMutation`
+- **Two-layer constraints**: pixel preview (`react-resizable@^5.0.0`) + grid-unit validation (`core`)
+- **Hot-path performance (v3)**: direct-DOM `GridItem` drag/resize paint, fixpoint-gated sub-cell cache (`0` React renders on sub-cell repeats), memoized `Map<string, LayoutItem>` O(1) lookup, spatial `LaneIndex` (`>= 32` items), blocker-jumping `wrapOverflow`
+- **Edge auto-scroll**: `createEdgeScrollController` rAF loop in `GridItem` (independent horizontal + vertical axes, stops on `touchcancel`)
+- **Touch external-drop adapter**: document-level touch listeners on `GridLayout`; reads `Touch` prototype getters explicitly; shares `computeDropPosition` (`dropMath.ts`)
 
 ## Dependency Flow
 
 ```
 extras ──→ core
-react ──→ core
-legacy ──→ react ──→ core
-index ──→ react ──→ core
+react  ──→ core
+index  ──→ react ──→ core
 ```
 
 ## External Dependencies
 
-- **Runtime**: react, react-dom, react-draggable, react-resizable ^3.2.0, clsx, fast-equals, prop-types, resize-observer-polyfill
-- **Dev**: @playwright/test (e2e), jest, webpack, tsup, typescript
+- **Runtime**: `react-draggable@^5.0.0`, `react-resizable@^5.0.0` (peer: `react`, `react-dom`; `clsx`, `fast-equals`, `prop-types`, and `src/legacy/` removed in v3.0.0)
+- **Dev**: `@playwright/test` (e2e), `jest`, `webpack`, `tsup`, `typescript`, `oxlint`, `fast-equals` (tests only)
 
-## Recent Behavioral Changes (2026-08)
+## Subsystem Maps
 
-- GridItem wrapped in `React.memo` (shallow geometry compare) — consumers must memoize children
-- `dragConfig.allowMobileScroll` threaded to `DraggableCore` (touch onClick fix)
-- Edge auto-scroll during drag (finds scrollable ancestor from the dragged node, not offsetParent)
-- `containerBounds.constrainSize` bounds resize in bounded grids (#1779: GridItem measures the container height per-resize)
-- North/nw/ne resize anchors the bottom edge
-- `correctBounds` clamps `y: Infinity` to layout bottom
-- Wrap-mode collisions resolve horizontally during drag
-- Touch external-drop adapter: document-level touch listeners translate `touchmove`/`touchend` into the drop pipeline; shared `computeDropPosition` (dropMath.ts) + `placeDroppingItem`/`commitDrop` dedup the desktop/touch paths (#2281, #2284)
-- `onLayoutChange` suppressed while a dropping placeholder is active (mid external-drag) — fires once on the committed drop (#2219)
-- Responsive data-grid re-seeding: `synchronizeLayoutWithChildren` re-seeds w/h from child data-grid when a breakpoint layout is generated by cloning (#2110)
-- `ResponsiveReactGridLayout` forwards the `allowMobileScroll` flat prop (#2289; it previously rebuilt `dragConfig` without it)
-- `useContainerWidth` accepts optional `debounceTimeout` (ms): trailing debounce on ResizeObserver updates, freeze mid-resize and snap on settle (#2254)
+- Core & extras: [backend.md](./backend.md)
+- Data types & interfaces: [data.md](./data.md)
+- React components & hooks: [frontend.md](./frontend.md)

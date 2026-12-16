@@ -1,6 +1,6 @@
 # Data Models Codemap
 
-> Generated: 2026-08-05 | Token-lean format for LLM context
+> Generated: 2026-12-16 | Base commit: 9fda329e | Token-lean format for LLM context
 
 All types in `src/core/types.ts`.
 
@@ -36,8 +36,8 @@ type CompactType = "horizontal" | "vertical" | "wrap" | null;
 | Config | Type | Defaults |
 |---|---|---|
 | `GridConfig` | {cols, rowHeight, margin, containerPadding, maxRows} | 12, 150, [10,10], null, Infinity |
-| `DragConfig` | {enabled, bounded, handle?, cancel?, threshold, allowMobileScroll?} | true, false, 3, undefined |
-| `ResizeConfig` | {enabled, handles, handleComponent?} | true, ["se"] |
+| `DragConfig` | {enabled, bounded, handle?, cancel?, threshold, allowMobileScroll?, enableUserSelectHack?} | true, false, 3, undefined |
+| `ResizeConfig` | {enabled, handles, handleComponent?, enableUserSelectHack?} | true, ["se"] |
 | `DropConfig` | {enabled, defaultItem, onDragOver?, touchEnabled?, touchDragSource?} | false, {w:1,h:1}, true, `[data-rgl-draggable]` |
 
 ## Strategy Interfaces

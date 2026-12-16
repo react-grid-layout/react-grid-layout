@@ -1,123 +1,64 @@
 # Frontend Codemap (React Bindings)
 
-> Generated: 2026-08-05 | Token-lean format for LLM context
+> Generated: 2026-12-16 | Base commit: 9fda329e | Token-lean format for LLM context
+
+## src/react/
+
+### utils.ts
+- Shallow layout/item comparison helpers (`samePositions`, `indexById` skipping sparse holes, internal class/style helpers replacing `clsx` and runtime `fast-equals`)
 
 ## src/react/components/
 
-### GridItem.tsx (~1000 lines)
+### GridItem.tsx (internal, not exported from package root in v3)
 
-Individual grid item. Integrates react-draggable + react-resizable.
+Individual grid item. Integrates `react-draggable@^5.0.0` + `react-resizable@^5.0.0`.
 
-**Exports:** `GridItem` (React.memo), `GridItemProps`, `GridItemCallback`, `ResizeHandle`
+**Key behavior (v3):**
+- Wrapped in `React.memo` with shallow geometry/config comparator — consumers must memoize children
+- **Direct-DOM live paint**: paints drag/resize `style` directly onto the DOM node (tracking mutated style keys via `paintedRef`) and reconciles back to React on stop
+- Preserves sub-threshold pointer movement and pressed item dimensions until `dragConfig.threshold` is crossed; excludes offset parent border widths (`clientLeft`/`clientTop`) from drag start coordinates
+- Tracks active touch finger across drag threshold, scaled positioning, and edge auto-scroll; stops auto-scroll on document `touchcancel`
+- `getConstraintContext(containerHeight?)` measures container height for `containerBounds.constrainSize`
 
-**Key behavior (2026-08):**
+### edgeScroll.ts
 
-- Wrapped in `React.memo` with shallow comparator (x/y/w/h, grid config, allowMobileScroll, callbacks) — consumers must memoize children
-- `allowMobileScroll` → `<DraggableCore allowMobileScroll={...}>` (fixes touch onClick suppression)
-- Edge auto-scroll: `createEdgeScrollController(node)` in `onDragStart`, `feed()` in `onDrag`, `stop()` in `onDragStop`
-  - Walks up from the dragged DOM node (not offsetParent) to find the nearest scrollable container
-- `getConstraintContext(containerHeight?)` — resize handler measures the grid container (`node.offsetParent.clientHeight`) and feeds it into `containerBounds.constrainSize` so isBounded grids clamp resize to the visible container (#1779)
-
-### deprecations.ts (private)
-
-- `LegacyEntryContext` — true below `/legacy` wrappers; GridLayout resets it for its children
-- `useModernEntryDeprecations` — RGL_W014/W015/W017 once per modern grid (effect, per-instance scope)
-- `useDevWarning(condition, code, message)` — once-per-instance effect warning (RGL_W009 in the public `GridItem`, RGL_W010 in legacy)
-- Public `GridItem` export is `PublicGridItem` (warns on live position flags); GridLayout renders the internal `GridItem`
-
-### edgeScroll.ts (NEW — 2026-08)
-
-Auto-scroll rAF loop for drag near edge.
-
-**Exports:** `EdgeScrollController`, `createEdgeScrollController(node)`
-
-- Finds nearest `overflow: auto/scroll` ancestor (starts from the node itself)
-- 50px edge threshold, 12px scroll step
+Auto-scroll rAF loop for drag near container edges.
+- **Exports:** `EdgeScrollController`, `createEdgeScrollController(node)`
+- Walks up from the dragged node to find scrollable ancestors independently per axis (horizontal + vertical)
 - `feed(clientX, clientY)` starts/feeds the loop; `stop()` cancels
 
-### dropMath.ts (NEW — 2026-08)
+### dropMath.ts
 
 Drop-position computation shared between desktop drag-over and touch adapter.
+- **Exports:** `computeDropPosition(input): { newDroppingPosition, calculatedXY }`
+- Unscales pointer offsets for scaled grids (`transformScale`), applies scroll offset, clamps, and runs `calcXY`
 
-**Exports:** `computeDropPosition(input): { newDroppingPosition, calculatedXY }`
-
-- Pure geometry: gridRect → item centering → scroll offset (#2143) → clamp → calcXY
-- Both `handleDragOver` and the touch adapter call it (no faked ReactDragEvent)
-
-### GridLayout.tsx (~1350 lines)
+### GridLayout.tsx
 
 Main grid component.
+- **Props:** `GridLayoutProps` (`width`, `children`, `gridConfig?`, `dragConfig?`, `resizeConfig?`, `dropConfig?`, `positionStrategy?`, `compactor?`, `constraints?`, `layout?`, `placeholderProps?`, `innerRef?`, callbacks)
+- **O(1) lookup**: builds a memoized `Map<string, LayoutItem>` (`layoutMap`) per layout instead of scanning per child
+- **Fixpoint-gated sub-cell cache**: suppresses redundant React commits when sub-cell drags do not change compacted positions (`samePositions`)
+- **`placeholderProps`**: forwards filtered `data-*` and `aria-*` attributes to the drag/resize placeholder
+- **Shared drop pipeline**: `placeDroppingItem()` + `commitDrop()` shared by desktop drag-over and document-level touch adapter (`placeAt` reads `Touch.clientX`/`clientY` prototype getters explicitly)
+- Suppresses `onLayoutChange` while a dropping placeholder is active; fires once on committed drop
 
-**Props:** `GridLayoutProps` (width, children, gridConfig?, dragConfig?, resizeConfig?, dropConfig?, positionStrategy?, compactor?, constraints?, layout?, droppingItem?, innerRef?, callbacks)
+### ResponsiveGridLayout.tsx
 
-**Key behavior (2026-08):**
-
-- **Shared drop pipeline**: `placeDroppingItem()` (create/update placeholder) + `commitDrop()` are shared by `handleDragOver` (desktop) and the touch adapter so the two event sources stay identical (#2284)
-- `handleDragOver` delegates geometry to `computeDropPosition` (dropMath.ts)
-- **Touch external-drop adapter (#2281)**: document-level `touchstart/touchmove/touchend/touchcancel` listeners translate touch on a `data-rgl-draggable` source into the drop pipeline. `dropConfig.touchEnabled` (default true), `touchDragSource` (default `[data-rgl-draggable]`). Uses `elementFromPoint` over-grid checks; commits via `onDrop`. Listener deps keep stable via ref mirrors (`onDropPropRef` synced in `useLayoutEffect`).
-- **`onLayoutChange` suppressed mid-external-drag (#2219)**: the layout-change effect also guards on `droppingDOMNode` (symmetric with `activeDrag`) so the transient placeholder doesn't fire the callback; fires once on the committed drop
-- North/nw/ne resize anchors bottom edge (newY applied, post-compact re-applied)
-- `allowMobileScroll` threaded from `dragConfig` to GridItem
-- Mount layout-change callback filters dropping placeholder (#2210)
-
-### ResponsiveGridLayout.tsx (~490 lines)
-
-Wraps GridLayout with responsive breakpoint support.
-
-**Exports:** `ResponsiveGridLayoutWithRef` (forwardRef), `ResponsiveGridLayoutInner`, `ResponsiveGridLayoutProps`
-
-**Key behavior (2026-08):**
-
-- `forwardRef` wrapper merges ref → innerRef (v1 contract restoration)
-- `synchronizeLayoutWithChildren` re-derives layout from children + data-grid; `reSeedFromDataGrid` flag re-seeds w/h/min/max from child data-grid when a breakpoint layout was generated by cloning another (#2110) — items added at a small breakpoint don't shrink on grow
-- `findOrGenerateResponsiveLayout` generates missing breakpoint layouts (clones nearest + compacts, so gaps collapse — #1744 verified via component tests)
-
-**Defaults:** breakpoints={lg:1200, md:996, sm:768, xs:480, xxs:0}, cols={lg:12, md:10, sm:6, xs:4, xxs:2}
-
-### WidthProvider.tsx
-
-HOC measuring container width via ResizeObserver, passing `width` prop.
-
-- Re-observes after `measureBeforeMount` placeholder swap
+Wraps `GridLayout` with responsive breakpoint support (`forwardRef` -> `innerRef`).
+- Defaults: `breakpoints={lg:1200, md:996, sm:768, xs:480, xxs:0}`, `cols={lg:12, md:10, sm:6, xs:4, xxs:2}`
+- Preserves `null` entries in per-breakpoint `containerPadding` maps so they fall back to `margin`
+- `findOrGenerateResponsiveLayout` clones nearest layout and compacts
 
 ## src/react/hooks/
 
 ### useContainerWidth.ts
-
-- Options: `measureBeforeMount?`, `initialWidth?`, `debounceTimeout?` (ms, #2254)
-- `debounceTimeout`: trailing debounce — width holds while the container resizes, commits the latest measured value once after it holds steady; timer cleared on unmount. Absent/0 keeps the immediate RAF-deferred path.
+- Options: `measureBeforeMount?`, `initialWidth?`, `debounceTimeout?`
 - Returns: `{width, mounted, containerRef, measureWidth}`
-- Uses ResizeObserver with RAF defer, `Math.round` (sub-pixel safety)
-- Measures content box (computed width, not offsetWidth)
+- Uses `ResizeObserver` with rAF defer, `Math.round`, and subtracts padding/borders on `box-sizing: border-box` containers (requiring `px` computed widths)
 
 ### useGridLayout.ts
-
-Core grid state management hook.
-
-- Manages layout, drag/resize/drop state
-- Immutable updates via cloneLayout, deepEqual comparison
+- Core grid state management hook (layout, drag/resize/drop state, immutable updates)
 
 ### useResponsiveLayout.ts
-
-Responsive breakpoint management hook.
-
-- Tracks breakpoint, cols, layouts per breakpoint
-- Public API but NOT used internally (ResponsiveGridLayout has its own copy)
-
-## src/legacy/ — v1 Compatibility
-
-### ReactGridLayout.tsx
-
-Converts v1 flat props (isDraggable, compactType, etc.) to v2 composable interfaces.
-
-- Legacy `allowMobileScroll` flat prop threaded to `dragConfig`
-
-### ResponsiveReactGridLayout.tsx
-
-Responsive wrapper with `forwardRef` (v1 class accepted refs; restored in 2026-08).
-
-- Rebuilds `dragConfig` from flat props; `allowMobileScroll` forwarded too (#1793 gap fixed in #2289 — previously dropped here)
-
-### WidthProvider.tsx
-
-Re-exports WidthProvider HOC from react/components.
+- Responsive breakpoint management hook; recalculates breakpoint/cols and reflows cached layouts when `breakpoints` or `cols` props change

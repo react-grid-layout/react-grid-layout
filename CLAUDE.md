@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 React-Grid-Layout is a draggable and resizable grid layout system for React with responsive breakpoints. It's a pure React implementation (no jQuery) used in production by BitMEX, Grafana, Metabase, HubSpot, and many others.
 
-**Version 2** is a complete TypeScript rewrite with a modern hooks-based API while maintaining backwards compatibility through a dedicated legacy wrapper.
+**Version 3** builds on the v2 TypeScript hooks/config API while removing `react-grid-layout/legacy`, `WidthProvider`, `clsx`, and runtime `fast-equals`, upgrading to `react-draggable@^5.0.0` and `react-resizable@^5.0.0`, and adding direct-DOM `GridItem` drag/resize paint, O(1) `layoutMap` lookup, and spatial `LaneIndex` compaction.
 
 ## Package Manager
 
@@ -74,18 +74,19 @@ make release-major
 
 **Important**: Always use `make release-*` commands, never `npm version` directly. The Makefile handles building, version bumping, and publishing correctly.
 
-## Architecture (v2)
+## Architecture (v3)
 
 The module structure, public API surface, and data models are documented in the generated maps in `codemaps/` (loaded at session start). Key notes not captured there:
 
-- `src/core/` is pure TypeScript with no React dependencies
-- `src/legacy/` is the v1 API compatibility layer, wrapping the v2 components
-- `src/extras/` holds optional compactors (fast, wrap) and GridBackground
+- `src/core/` is pure TypeScript with no React dependencies (includes `compaction/` spatial `LaneIndex` and `interaction/` drag resolver)
+- `src/react/` holds `GridLayout`, `ResponsiveGridLayout`, internal `GridItem`, hooks (`useContainerWidth`, `useGridLayout`, `useResponsiveLayout`), and `utils.ts`
+- `src/extras/` holds optional compactors (`fastVerticalCompactor`, `fastHorizontalCompactor`, `wrapCompactor`) and `GridBackground`
+- `src/legacy/` and `WidthProvider` were removed in v3.0.0
 
 ### Entry Points
 
 ```typescript
-// New v2 API (recommended)
+// Main React API
 import ReactGridLayout, {
   Responsive,
   useContainerWidth,
@@ -115,12 +116,6 @@ import {
   horizontalCompactor
 } from "react-grid-layout/core";
 // Note: compact() is not exported. Use compactor.compact() instead.
-
-// Legacy v1 API (100% backwards compatible, flat props)
-import ReactGridLayout, {
-  WidthProvider,
-  Responsive
-} from "react-grid-layout/legacy";
 ```
 
 ### Core Components
@@ -191,17 +186,12 @@ type Layout = LayoutItem[];
 **Width Handling**
 
 ```typescript
-// v2: Use the hook
 const { width, containerRef, mounted } = useContainerWidth();
 return (
   <div ref={containerRef}>
     {mounted && <GridLayout width={width} ... />}
   </div>
 );
-
-// Legacy: Use WidthProvider HOC
-import { WidthProvider } from 'react-grid-layout/legacy';
-const GridLayoutWithWidth = WidthProvider(ReactGridLayout);
 ```
 
 ## Technology Stack
@@ -258,6 +248,7 @@ yarn dev  # Start dev server at http://localhost:4002
 - Tests are in `test/spec/`
 - Use `@testing-library/react` for component testing
 - Run single test: `NODE_ENV=test npx jest --testPathPatterns="pattern"` (note: must use `--testPathPatterns` plural, not `--testPathPattern`)
+- **Operation-count baseline (`yarn bench:ops`)**: CI runs `yarn bench:ops` on **Node 20**, and V8's `arrayIterator` count for array spreads (`[...a, ...b]` inside `react-resizable@5`) differs between Node 20 and Node 24 (`+1` per rendered item in Node 20). Always run `yarn bench:ops:update` under Node 20 so `test/bench/baseline.json` matches CI.
 
 ## Important Implementation Notes
 
@@ -296,12 +287,12 @@ const CustomItem = forwardRef<HTMLDivElement, Props>(
 
 ```
 dist/
-├── index.js          # CJS main entry
-├── index.mjs         # ESM main entry
-├── index.d.ts        # TypeScript declarations
-├── core.js/mjs/d.ts  # Core-only (no React)
-├── react.js/mjs/d.ts # React components
-└── legacy.js/mjs/d.ts # v1 API compatibility
+├── index.js           # CJS main entry
+├── index.mjs          # ESM main entry
+├── index.d.ts         # TypeScript declarations
+├── core.js/mjs/d.ts   # Core-only (no React)
+├── react.js/mjs/d.ts  # React components
+└── extras.js/mjs/d.ts # Optional compactors & GridBackground
 ```
 
 ## Bug Reporting

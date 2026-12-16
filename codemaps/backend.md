@@ -1,6 +1,6 @@
 # Core Module Codemap
 
-> Generated: 2026-08-05 | Token-lean format for LLM context
+> Generated: 2026-12-16 | Base commit: 9fda329e | Token-lean format for LLM context
 
 ## src/core/ — Pure TypeScript, no React
 
@@ -28,10 +28,14 @@ All type definitions.
 ### layout.ts
 - `bottom`, `getLayoutItem`, `getStatics` — lookups
 - `cloneLayout`, `cloneLayoutItem`, `modifyLayout`, `withLayoutItem` — cloning + transform
-- `moveElement(layout, item, x, y, ...)` — core movement with collision resolution
+- `moveElement(layout, item, x, y, ...)` — core movement with copy-on-write collision resolution (`moveWithoutMutation`)
 - `moveElementAwayFromCollision(...)` — wrap treated as horizontal push; free-form swap tight (no gap)
 - `correctBounds(layout, {cols})` — clamps x; clamps y:Infinity to layout bottom
-- `assertLayoutStructure` — required properties check (throws); `validateLayout` is its deprecated alias (RGL_W013)
+- `assertLayoutStructure` — required properties check (throws); `validateLayout` alias
+
+### interaction/
+- `collisionIndex.ts` — spatial collision index used during drag resolution
+- `resolveDrag.ts` — drag resolution + collision push pipeline
 
 ### collision.ts
 - `collides(l1, l2)`, `getFirstCollision`, `getAllCollisions`
@@ -55,7 +59,7 @@ Six built-in implementations of `Compactor`:
 - `getCompactor(compactType)` — lookup by type string
 - `compactItemVertical`, `compactItemHorizontal` — per-item compact
 - `resolveCompactionCollision` — recursive collision resolution
-- Implementation: `compaction/classic.ts` (both axes); `compaction/cellIndex.ts` holds the spatial indexes it uses on integer layouts with unique ids (output identical to the plain scans)
+- Implementation: `compaction/classic.ts` (both axes, blocker-jumping `wrapOverflow`); `compaction/cellIndex.ts` holds `LaneIndex` (activated at `MIN_INDEXED_ITEMS = 32` on integer layouts with unique ids, plain scan below 32)
 
 ### dev.ts (internal, not exported)
 Coded warnings; codes documented in `docs/warnings.md`.
