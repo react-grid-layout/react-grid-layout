@@ -2658,12 +2658,22 @@ describe("GridTransferProvider & cross-grid transfer", () => {
     const itemB = leftGrid.querySelector('[data-id="b"]') as HTMLElement;
     const itemC = rightGrid.querySelector('[data-id="c"]') as HTMLElement;
 
-    // Touch 1 drags item A from left grid over right grid.
+    // Touch 1 drags item A from left grid (still inside left, not hovering right).
     const t1Start = makeTouch(itemA, 1, 50, 50);
     dispatchTouch(itemA, "touchstart", [t1Start], [t1Start]);
+    expect(itemA.style.opacity).toBe("0");
+
+    // Touch 3 starts a local drag on item C in right grid while left owns the overlay ->
+    // right is NOT hovered, starts local drag, and C must stay visible (opacity !== "0").
+    const t3Start = makeTouch(itemC, 3, 550, 50);
+    dispatchTouch(itemC, "touchstart", [t3Start], [t1Start, t3Start]);
+    expect(itemC.style.opacity).not.toBe("0");
+    const t3End = makeTouch(itemC, 3, 560, 50);
+    dispatchTouch(itemC, "touchend", [t3End], [t1Start]);
+
+    // Touch 1 now moves item A over right grid -> right shows ghost.
     const t1Move = makeTouch(itemA, 1, 750, 50);
     dispatchTouch(itemA, "touchmove", [t1Move], [t1Move]);
-    expect(itemA.style.opacity).toBe("0");
     expect(rightGrid.querySelectorAll(".react-grid-placeholder")).toHaveLength(
       1
     );
@@ -2676,13 +2686,6 @@ describe("GridTransferProvider & cross-grid transfer", () => {
     expect(rightGrid.querySelectorAll(".react-grid-placeholder")).toHaveLength(
       1
     );
-
-    // Touch 3 starts a local drag on item C in right grid -> C must NOT be hidden by overlay!
-    const t3Start = makeTouch(itemC, 3, 550, 50);
-    dispatchTouch(itemC, "touchstart", [t3Start], [t1Move, t3Start]);
-    expect(itemC.style.opacity).not.toBe("0");
-    const t3End = makeTouch(itemC, 3, 560, 50);
-    dispatchTouch(itemC, "touchend", [t3End], [t1Move]);
 
     // Touch 1 still owns the session and commits A -> right cleanly.
     const t1End = makeTouch(itemA, 1, 750, 50);
@@ -2825,6 +2828,8 @@ describe("GridTransferProvider & cross-grid transfer", () => {
     let switchWidth!: (w: number) => void;
     const rightLayoutsLog: Layout[] = [];
     const leftLayoutsLog: Layout[] = [];
+    const leftBreakpoints: string[] = [];
+    const rightBreakpoints: string[] = [];
 
     function App() {
       const [width, setWidth] = useState(1200);
@@ -2851,6 +2856,7 @@ describe("GridTransferProvider & cross-grid transfer", () => {
               ]
             }}
             transferConfig={{ gridId: "r-left" }}
+            onBreakpointChange={bp => leftBreakpoints.push(bp)}
             onLayoutChange={l => leftLayoutsLog.push(l)}
           >
             <div key="a" data-id="a">
@@ -2870,9 +2876,14 @@ describe("GridTransferProvider & cross-grid transfer", () => {
             dragConfig={{ threshold: 0 }}
             layouts={{
               lg: [{ i: "c", x: 0, y: 0, w: 2, h: 1 }],
-              sm: [{ i: "c", x: 0, y: 0, w: 2, h: 1 }]
+              sm: [
+                { i: "c", x: 0, y: 0, w: 2, h: 1 },
+                // Stale inactive-breakpoint entry for "a" must be purged on transfer-in.
+                { i: "a", x: 0, y: 2, w: 1, h: 1, static: true }
+              ]
             }}
             transferConfig={{ gridId: "r-right" }}
+            onBreakpointChange={bp => rightBreakpoints.push(bp)}
             onLayoutChange={l => rightLayoutsLog.push(l)}
           >
             <div key="c" data-id="c">
@@ -2891,13 +2902,553 @@ describe("GridTransferProvider & cross-grid transfer", () => {
     mouse(document, "mousemove", 750, 50);
     mouse(document, "mouseup", 750, 50);
 
+    const leftLogsBefore = leftLayoutsLog.length;
+    const rightLogsBefore = rightLayoutsLog.length;
+
     // Trigger breakpoint change lg -> sm BEFORE parent updates children.
     act(() => switchWidth(500));
 
-    const latestLeft = leftLayoutsLog[leftLayoutsLog.length - 1]!;
-    const latestRight = rightLayoutsLog[rightLayoutsLog.length - 1]!;
-    expect(latestLeft.some(it => it.i === "a")).toBe(false);
-    expect(latestRight.some(it => it.i === "a")).toBe(true);
+    expect(leftBreakpoints).toContain("sm");
+    expect(rightBreakpoints).toContain("sm");
+    expect(leftLayoutsLog.length).toBeGreaterThan(leftLogsBefore);
+    expect(rightLayoutsLog.length).toBeGreaterThan(rightLogsBefore);
+
+    const smLeft = leftLayoutsLog[leftLayoutsLog.length - 1]!;
+    const smRight = rightLayoutsLog[rightLayoutsLog.length - 1]!;
+    expect(smLeft.some(it => it.i === "a")).toBe(false);
+    const transferredInSm = smRight.find(it => it.i === "a");
+    expect(transferredInSm).toBeDefined();
+    // Must use the newly transferred 2x1 non-static item, not the stale static 1x1 cache entry.
+    expect(transferredInSm!.w).toBe(2);
+    expect(transferredInSm!.static).not.toBe(true);
+  });
+
+  it("preserves transferred item size when child adoption and ResponsiveGridLayout breakpoint switch occur in the same update", () => {
+    let adoptAndShrink!: () => void;
+    const rightLayoutsLog: Layout[] = [];
+    const rightBreakpoints: string[] = [];
+
+    function App() {
+      const [width, setWidth] = useState(1200);
+      const [rightKeys, setRightKeys] = useState<string[]>(["c"]);
+      adoptAndShrink = () => {
+        setRightKeys(["c", "a"]);
+        setWidth(500);
+      };
+      return (
+        <GridTransferProvider>
+          <ResponsiveGridLayout
+            width={width}
+            breakpoints={{ lg: 1000, sm: 0 }}
+            cols={{ lg: 4, sm: 2 }}
+            rowHeight={100}
+            margin={[0, 0]}
+            containerPadding={[0, 0]}
+            dragConfig={{ threshold: 0 }}
+            layouts={{
+              lg: [{ i: "a", x: 0, y: 0, w: 2, h: 1 }],
+              sm: [{ i: "a", x: 0, y: 0, w: 2, h: 1 }]
+            }}
+            transferConfig={{ gridId: "r-left" }}
+          >
+            <div key="a" data-id="a">
+              a
+            </div>
+          </ResponsiveGridLayout>
+          <ResponsiveGridLayout
+            width={width}
+            breakpoints={{ lg: 1000, sm: 0 }}
+            cols={{ lg: 4, sm: 2 }}
+            rowHeight={100}
+            margin={[0, 0]}
+            containerPadding={[0, 0]}
+            dragConfig={{ threshold: 0 }}
+            layouts={{
+              lg: [{ i: "c", x: 0, y: 0, w: 2, h: 1 }],
+              sm: [{ i: "c", x: 0, y: 0, w: 2, h: 1 }]
+            }}
+            transferConfig={{ gridId: "r-right" }}
+            onBreakpointChange={bp => rightBreakpoints.push(bp)}
+            onLayoutChange={l => rightLayoutsLog.push(l)}
+          >
+            {rightKeys.map(k => (
+              <div key={k} data-id={k}>
+                {k}
+              </div>
+            ))}
+          </ResponsiveGridLayout>
+        </GridTransferProvider>
+      );
+    }
+
+    const { container } = render(<App />);
+    const { leftGrid } = setupTwoGridGeometry(container);
+
+    const itemA = leftGrid.querySelector('[data-id="a"]') as HTMLElement;
+    mouse(itemA, "mousedown", 50, 50);
+    mouse(document, "mousemove", 750, 50);
+    mouse(document, "mouseup", 750, 50);
+
+    const logsBefore = rightLayoutsLog.length;
+    act(() => adoptAndShrink());
+
+    expect(rightBreakpoints).toContain("sm");
+    expect(rightLayoutsLog.length).toBeGreaterThan(logsBefore);
+    const smRight = rightLayoutsLog[rightLayoutsLog.length - 1]!;
+    expect(smRight.find(it => it.i === "a")).toMatchObject({ w: 2, h: 1 });
+  });
+
+  it("transfers an item whose own id equals TRANSFER_GHOST_ID into an empty target", () => {
+    const onTransfer = jest.fn();
+    const { container } = render(
+      <GridTransferProvider onTransfer={onTransfer}>
+        <GridLayout
+          width={400}
+          gridConfig={baseGridConfig}
+          dragConfig={{ threshold: 0 }}
+          layout={[{ i: TRANSFER_GHOST_ID, x: 0, y: 0, w: 2, h: 1 }]}
+          transferConfig={{ gridId: "left" }}
+        >
+          <div key={TRANSFER_GHOST_ID} data-id="ghost-item">
+            g
+          </div>
+        </GridLayout>
+        <GridLayout
+          width={400}
+          gridConfig={baseGridConfig}
+          layout={[]}
+          transferConfig={{ gridId: "right" }}
+        >
+          {[]}
+        </GridLayout>
+      </GridTransferProvider>
+    );
+    const { leftGrid, rightGrid } = setupTwoGridGeometry(container);
+
+    const item = leftGrid.querySelector(
+      '[data-id="ghost-item"]'
+    ) as HTMLElement;
+    mouse(item, "mousedown", 50, 50);
+    mouse(document, "mousemove", 600, 50);
+    expect(rightGrid.querySelectorAll(".react-grid-placeholder")).toHaveLength(
+      1
+    );
+    mouse(document, "mouseup", 600, 50);
+
+    expect(onTransfer).toHaveBeenCalledTimes(1);
+    expect(onTransfer.mock.calls[0]![0].item.i).toBe(TRANSFER_GHOST_ID);
+  });
+
+  it("blocks local target drags during preview and source pointer resizes during an active transfer", () => {
+    const onRightDragStart = jest.fn();
+    const onRightDragStop = jest.fn();
+    const onLeftResizeStart = jest.fn();
+    const onLeftResizeStop = jest.fn();
+    const onTransfer = jest.fn();
+
+    const { container } = render(
+      <GridTransferProvider onTransfer={onTransfer}>
+        <GridLayout
+          width={400}
+          gridConfig={baseGridConfig}
+          dragConfig={{ threshold: 0 }}
+          layout={[
+            { i: "a", x: 0, y: 0, w: 2, h: 1 },
+            { i: "b", x: 2, y: 0, w: 2, h: 1 }
+          ]}
+          transferConfig={{ gridId: "left" }}
+          onResizeStart={onLeftResizeStart}
+          onResizeStop={onLeftResizeStop}
+        >
+          <div key="a" data-id="a">
+            a
+          </div>
+          <div key="b" data-id="b">
+            b
+          </div>
+        </GridLayout>
+        <GridLayout
+          width={400}
+          gridConfig={baseGridConfig}
+          dragConfig={{ threshold: 0 }}
+          layout={[{ i: "c", x: 0, y: 0, w: 2, h: 1 }]}
+          transferConfig={{ gridId: "right" }}
+          onDragStart={onRightDragStart}
+          onDragStop={onRightDragStop}
+        >
+          <div key="c" data-id="c">
+            c
+          </div>
+        </GridLayout>
+      </GridTransferProvider>
+    );
+    const { leftGrid, rightGrid } = setupTwoGridGeometry(container);
+
+    const dispatchTouch = (
+      target: EventTarget,
+      id: number,
+      type: "touchstart" | "touchmove" | "touchend",
+      clientX: number,
+      clientY: number
+    ) => {
+      const t = {
+        identifier: id,
+        target,
+        clientX,
+        clientY,
+        pageX: clientX,
+        pageY: clientY
+      };
+      act(() => {
+        const ev = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(ev, "touches", {
+          value: type === "touchend" ? [] : [t]
+        });
+        Object.defineProperty(ev, "changedTouches", { value: [t] });
+        Object.defineProperty(ev, "targetTouches", { value: [t] });
+        target.dispatchEvent(ev);
+      });
+    };
+
+    const itemA = leftGrid.querySelector('[data-id="a"]') as HTMLElement;
+    const handleB = leftGrid.querySelectorAll(
+      ".react-resizable-handle"
+    )[1] as HTMLElement;
+    const itemC = rightGrid.querySelector('[data-id="c"]') as HTMLElement;
+
+    // Touch 1 drags item A over right grid -> right shows ghost.
+    dispatchTouch(itemA, 1, "touchstart", 50, 50);
+    dispatchTouch(itemA, 1, "touchmove", 750, 50);
+    expect(rightGrid.querySelectorAll(".react-grid-placeholder")).toHaveLength(
+      1
+    );
+
+    // Local drag on target item C must be rejected while preview is active.
+    dispatchTouch(itemC, 2, "touchstart", 550, 50);
+    dispatchTouch(itemC, 2, "touchmove", 650, 150);
+    dispatchTouch(itemC, 2, "touchend", 650, 150);
+    expect(onRightDragStart).not.toHaveBeenCalled();
+    expect(onRightDragStop).not.toHaveBeenCalled();
+
+    // Pointer resize on source item B must be rejected while source owns a transfer.
+    mouse(handleB, "mousedown", 395, 95);
+    mouse(document, "mousemove", 395, 195);
+    mouse(document, "mouseup", 395, 195);
+    expect(onLeftResizeStart).not.toHaveBeenCalled();
+    expect(onLeftResizeStop).not.toHaveBeenCalled();
+
+    // Touch 1 completes transfer cleanly.
+    dispatchTouch(itemA, 1, "touchend", 750, 50);
+    expect(onTransfer).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not let an external-drop placeholder claim or wedge the transfer coordinator", () => {
+    const onTransfer = jest.fn();
+    const onDrop = jest.fn();
+
+    const { container } = render(
+      <GridTransferProvider onTransfer={onTransfer}>
+        <GridLayout
+          width={400}
+          gridConfig={baseGridConfig}
+          dragConfig={{ threshold: 0 }}
+          dropConfig={{
+            enabled: true,
+            defaultItem: { i: "__drop__", w: 1, h: 1 }
+          }}
+          layout={[{ i: "a", x: 0, y: 0, w: 2, h: 1 }]}
+          transferConfig={{ gridId: "left" }}
+          onDrop={onDrop}
+        >
+          <div key="a" data-id="a">
+            a
+          </div>
+        </GridLayout>
+        <GridLayout
+          width={400}
+          gridConfig={baseGridConfig}
+          layout={[]}
+          transferConfig={{ gridId: "right" }}
+        >
+          {[]}
+        </GridLayout>
+      </GridTransferProvider>
+    );
+    const { leftGrid } = setupTwoGridGeometry(container);
+
+    // Perform an external HTML5 dragOver + drop on leftGrid.
+    act(() => {
+      fireEvent.dragEnter(leftGrid);
+      fireEvent.dragOver(leftGrid, { clientX: 50, clientY: 50 });
+      fireEvent.drop(leftGrid, { clientX: 50, clientY: 50 });
+    });
+    expect(onDrop).toHaveBeenCalledTimes(1);
+
+    // Subsequent cross-grid transfer from leftGrid must work normally.
+    const itemA = leftGrid.querySelector('[data-id="a"]') as HTMLElement;
+    mouse(itemA, "mousedown", 50, 50);
+    mouse(document, "mousemove", 600, 50);
+    mouse(document, "mouseup", 600, 50);
+    expect(onTransfer).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases transfer ownership and local drag state if onDragStart throws", () => {
+    let shouldThrow = true;
+    const onTransfer = jest.fn();
+
+    const { container } = render(
+      <GridTransferProvider onTransfer={onTransfer}>
+        <GridLayout
+          width={400}
+          gridConfig={baseGridConfig}
+          dragConfig={{ threshold: 0 }}
+          layout={[
+            { i: "a", x: 0, y: 0, w: 2, h: 1 },
+            { i: "b", x: 2, y: 0, w: 2, h: 1 }
+          ]}
+          transferConfig={{ gridId: "left" }}
+          onDragStart={() => {
+            if (shouldThrow) throw new Error("start boom");
+          }}
+        >
+          <div key="a" data-id="a">
+            a
+          </div>
+          <div key="b" data-id="b">
+            b
+          </div>
+        </GridLayout>
+        <GridLayout
+          width={400}
+          gridConfig={baseGridConfig}
+          layout={[]}
+          transferConfig={{ gridId: "right" }}
+        >
+          {[]}
+        </GridLayout>
+      </GridTransferProvider>
+    );
+    const { leftGrid } = setupTwoGridGeometry(container);
+
+    const onError = (e: Event) => e.preventDefault();
+    window.addEventListener("error", onError);
+    try {
+      const itemA = leftGrid.querySelector('[data-id="a"]') as HTMLElement;
+      mouse(itemA, "mousedown", 50, 50);
+    } finally {
+      window.removeEventListener("error", onError);
+    }
+
+    // Next drag on item B must succeed and transfer cleanly.
+    shouldThrow = false;
+    const itemB = leftGrid.querySelector('[data-id="b"]') as HTMLElement;
+    mouse(itemB, "mousedown", 250, 50);
+    mouse(document, "mousemove", 600, 50);
+    mouse(document, "mouseup", 600, 50);
+    expect(onTransfer).toHaveBeenCalledTimes(1);
+    expect(onTransfer.mock.calls[0]![0].item.i).toBe("b");
+  });
+
+  it("reconciles mid-drag source layout additions into ev.sourceLayout on transfer stop", () => {
+    let addSourceItem!: () => void;
+    let lastEvent: GridTransferEvent | null = null;
+
+    function App() {
+      const [left, setLeft] = useState<Layout>([
+        { i: "a", x: 0, y: 0, w: 2, h: 1 }
+      ]);
+      const [right, setRight] = useState<Layout>([]);
+      addSourceItem = () =>
+        setLeft([
+          { i: "a", x: 0, y: 0, w: 2, h: 1 },
+          { i: "added-src", x: 2, y: 0, w: 2, h: 1 }
+        ]);
+      return (
+        <GridTransferProvider
+          onTransfer={ev => {
+            lastEvent = ev;
+            setLeft(ev.sourceLayout);
+            setRight(ev.targetLayout);
+          }}
+        >
+          <GridLayout
+            width={400}
+            gridConfig={baseGridConfig}
+            dragConfig={{ threshold: 0 }}
+            layout={left}
+            transferConfig={{ gridId: "left" }}
+          >
+            {left.map(it => (
+              <div key={it.i} data-id={it.i}>
+                {it.i}
+              </div>
+            ))}
+          </GridLayout>
+          <GridLayout
+            width={400}
+            gridConfig={baseGridConfig}
+            layout={right}
+            transferConfig={{ gridId: "right" }}
+          >
+            {right.map(it => (
+              <div key={it.i} data-id={it.i}>
+                {it.i}
+              </div>
+            ))}
+          </GridLayout>
+        </GridTransferProvider>
+      );
+    }
+
+    const { container } = render(<App />);
+    const { leftGrid } = setupTwoGridGeometry(container);
+
+    const itemA = leftGrid.querySelector('[data-id="a"]') as HTMLElement;
+    mouse(itemA, "mousedown", 50, 50);
+    mouse(document, "mousemove", 600, 50);
+    act(() => addSourceItem());
+    mouse(document, "mouseup", 600, 50);
+
+    expect(lastEvent).not.toBeNull();
+    expect(lastEvent!.sourceLayout.map(it => it.i)).toEqual(["added-src"]);
+  });
+
+  it("restores source item visibility immediately when renderOverlay is removed mid-drag", () => {
+    let removeOverlay!: () => void;
+
+    function App() {
+      const [withOverlay, setWithOverlay] = useState(true);
+      removeOverlay = () => setWithOverlay(false);
+      return (
+        <GridTransferProvider
+          renderOverlay={
+            withOverlay
+              ? session => <div data-testid="ov">{session.item.i}</div>
+              : undefined
+          }
+        >
+          <GridLayout
+            width={400}
+            gridConfig={baseGridConfig}
+            dragConfig={{ threshold: 0 }}
+            layout={[{ i: "a", x: 0, y: 0, w: 2, h: 1 }]}
+            transferConfig={{ gridId: "left" }}
+          >
+            <div key="a" data-id="a">
+              a
+            </div>
+          </GridLayout>
+          <GridLayout
+            width={400}
+            gridConfig={baseGridConfig}
+            layout={[]}
+            transferConfig={{ gridId: "right" }}
+          >
+            {[]}
+          </GridLayout>
+        </GridTransferProvider>
+      );
+    }
+
+    const { container } = render(<App />);
+    const { leftGrid } = setupTwoGridGeometry(container);
+    const itemA = leftGrid.querySelector('[data-id="a"]') as HTMLElement;
+
+    mouse(itemA, "mousedown", 50, 50);
+    expect(itemA.style.opacity).toBe("0");
+
+    // Removing renderOverlay must un-hide source item in the same commit without another mousemove.
+    act(() => removeOverlay());
+    expect(itemA.style.opacity).not.toBe("0");
+
+    mouse(document, "mouseup", 50, 50);
+  });
+
+  it("prevents a duplicate gridId from starting a transfer or wedging the coordinator on unmount", () => {
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const onTransfer = jest.fn();
+    let unmountDup!: () => void;
+
+    function App() {
+      const [showDup, setShowDup] = useState(true);
+      unmountDup = () => setShowDup(false);
+      return (
+        <GridTransferProvider onTransfer={onTransfer}>
+          <GridLayout
+            width={400}
+            gridConfig={baseGridConfig}
+            dragConfig={{ threshold: 0 }}
+            layout={[{ i: "a", x: 0, y: 0, w: 2, h: 1 }]}
+            transferConfig={{ gridId: "dup" }}
+          >
+            <div key="a" data-id="a">
+              a
+            </div>
+          </GridLayout>
+          {showDup && (
+            <GridLayout
+              width={400}
+              gridConfig={baseGridConfig}
+              dragConfig={{ threshold: 0 }}
+              layout={[{ i: "d", x: 0, y: 0, w: 2, h: 1 }]}
+              transferConfig={{ gridId: "dup" }}
+            >
+              <div key="d" data-id="d">
+                d
+              </div>
+            </GridLayout>
+          )}
+          <GridLayout
+            width={400}
+            gridConfig={baseGridConfig}
+            layout={[]}
+            transferConfig={{ gridId: "target" }}
+          >
+            {[]}
+          </GridLayout>
+        </GridTransferProvider>
+      );
+    }
+
+    try {
+      const { container } = render(<App />);
+      const grids = container.querySelectorAll(".react-grid-layout");
+      mockElementRect(grids[0] as HTMLElement, makeRect(0, 0, 400, 400));
+      mockElementRect(grids[1] as HTMLElement, makeRect(0, 500, 400, 400));
+      mockElementRect(grids[2] as HTMLElement, makeRect(500, 0, 400, 400));
+      container.querySelectorAll("[data-id]").forEach(node => {
+        Object.defineProperty(node, "offsetParent", {
+          configurable: true,
+          value: node.closest(".react-grid-layout") ?? document.body
+        });
+      });
+
+      // Duplicate grid tries to drag and unmounts mid-drag -> must not start or wedge session.
+      const itemD = grids[1]!.querySelector('[data-id="d"]') as HTMLElement;
+      mouse(itemD, "mousedown", 50, 550);
+      mouse(document, "mousemove", 600, 50);
+      expect(
+        grids[2]!.querySelectorAll(".react-grid-placeholder")
+      ).toHaveLength(0);
+      act(() => unmountDup());
+
+      // First registered grid ("dup") still transfers cleanly to "target".
+      const remaining = container.querySelectorAll(".react-grid-layout");
+      mockElementRect(remaining[0] as HTMLElement, makeRect(0, 0, 400, 400));
+      mockElementRect(remaining[1] as HTMLElement, makeRect(500, 0, 400, 400));
+      const itemA = remaining[0]!.querySelector('[data-id="a"]') as HTMLElement;
+      mouse(itemA, "mousedown", 50, 50);
+      mouse(document, "mousemove", 600, 50);
+      mouse(document, "mouseup", 600, 50);
+      expect(onTransfer).toHaveBeenCalledTimes(1);
+      expect(onTransfer.mock.calls[0]![0]).toMatchObject({
+        fromGridId: "dup",
+        toGridId: "target",
+        item: expect.objectContaining({ i: "a" })
+      });
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it("exports GridTransferProvider and pickTarget from index-dev.js for examples", async () => {

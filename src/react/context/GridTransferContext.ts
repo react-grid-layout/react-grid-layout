@@ -58,7 +58,6 @@ export interface OverlaySubscriber {
 }
 
 export interface GridTransferCoordinator {
-  readonly hasOverlay: () => boolean;
   readonly isSessionOwner: (
     sourceGridId: string,
     gestureId: number | null
@@ -66,6 +65,7 @@ export interface GridTransferCoordinator {
   readonly register: (id: string, target: RegisteredGridTarget) => () => void;
   readonly start: (
     sourceGridId: string,
+    sourceTarget: RegisteredGridTarget | null,
     item: LayoutItem,
     clientX: number,
     clientY: number,
@@ -97,3 +97,9 @@ export interface GridTransferCoordinator {
 
 export const GridTransferContext =
   createContext<GridTransferCoordinator | null>(null);
+
+/**
+ * Reactive boolean context exposing whether `renderOverlay` is currently
+ * provided. Changes only when overlay availability toggles (never per pixel).
+ */
+export const GridTransferOverlayContext = createContext<boolean>(false);

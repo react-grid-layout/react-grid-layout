@@ -24,6 +24,7 @@ import {
 } from "../components/GridItem.js";
 import {
   GridTransferContext,
+  GridTransferOverlayContext,
   type GridTransferCoordinator,
   type OverlaySubscriber,
   type PreparedTransferDrop,
@@ -187,8 +188,6 @@ export function GridTransferProvider({
       (gestureId === undefined || active.gestureId === gestureId);
 
     coordinatorRef.current = {
-      hasOverlay: () => Boolean(propsRef.current.renderOverlay),
-
       isSessionOwner: (sourceGridId, gestureId) =>
         gestureId !== null && matchesOwner(sourceGridId, gestureId),
 
@@ -223,10 +222,16 @@ export function GridTransferProvider({
         };
       },
 
-      start(sourceGridId, item, clientX, clientY, draggedNode) {
-        // First active gesture owns the coordinator until it finishes/cancels,
-        // even if a second touch starts in the same source grid.
-        if (active !== null) return null;
+      start(sourceGridId, sourceTarget, item, clientX, clientY, draggedNode) {
+        // Require a live registered source target (rejects duplicate gridIds
+        // whose registration was ignored) and reject overlapping gestures.
+        if (
+          active !== null ||
+          !sourceTarget ||
+          targets.get(sourceGridId) !== sourceTarget
+        ) {
+          return null;
+        }
         const grab: DragGrabInfo = draggedNode
           ? (getDragGrabInfo(draggedNode) ??
             measureDragGrab(
@@ -376,15 +381,19 @@ export function GridTransferProvider({
     };
   }
 
+  const hasOverlay = Boolean(renderOverlay);
+
   return (
     <GridTransferContext.Provider value={coordinatorRef.current}>
-      {children}
-      {renderOverlay && (
-        <TransferOverlayPortal
-          coordinator={coordinatorRef.current}
-          renderOverlay={renderOverlay}
-        />
-      )}
+      <GridTransferOverlayContext.Provider value={hasOverlay}>
+        {children}
+        {renderOverlay && (
+          <TransferOverlayPortal
+            coordinator={coordinatorRef.current}
+            renderOverlay={renderOverlay}
+          />
+        )}
+      </GridTransferOverlayContext.Provider>
     </GridTransferContext.Provider>
   );
 }

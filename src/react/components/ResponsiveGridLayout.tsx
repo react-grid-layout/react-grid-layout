@@ -168,10 +168,6 @@ function ResponsiveGridLayoutInner<B extends Breakpoint = string>(
     return undefined;
   };
 
-  useEffect(() => {
-    resolvePendingTransfer(children);
-  }, [children]);
-
   // A changed layouts prop is derived during render, so GridLayout never sees
   // the children before their layout.
   const derivedLayout = useMemo(
@@ -314,6 +310,14 @@ function ResponsiveGridLayoutInner<B extends Breakpoint = string>(
     onWidthChange
   ]);
 
+  // Retire pending transfer guards once children adopt them without a
+  // simultaneous breakpoint transition (runs after the breakpoint effect so
+  // simultaneous child adoption + breakpoint switches still consume the
+  // pending placement first).
+  useEffect(() => {
+    resolvePendingTransfer(children);
+  }, [children]);
+
   const handleLayoutChange = useCallback(
     (newLayout: Layout) => {
       onLayoutChange(newLayout, storeLayout(newLayout, breakpoint));
@@ -322,26 +326,26 @@ function ResponsiveGridLayoutInner<B extends Breakpoint = string>(
     [breakpoint, onLayoutChange]
   );
 
-  // Synchronous pre-callback cache sync for cross-grid transfers: purges a
-  // transferred-out item from inactive breakpoints before handleLayoutChange
-  // merges onto layoutsRef.current.
+  // Synchronous pre-callback cache sync for cross-grid transfers: purges the
+  // transferred item id from all inactive breakpoints on both out and in so
+  // stale entries from inactive breakpoints can never resurrect or shadow the
+  // newly transferred placement before handleLayoutChange merges onto layoutsRef.
   const handleTransferCacheSync = useCallback(
     (kind: "in" | "out", item: LayoutItem, nextLayout: Layout) => {
       if (kind === "out") {
         pendingTransferOutRef.current = item.i;
-        const purged: Record<string, Layout> = {};
-        for (const [bp, bpLayout] of Object.entries(
-          layoutsRef.current as Record<string, Layout | undefined>
-        )) {
-          if (!bpLayout) continue;
-          purged[bp] = bpLayout.filter(l => l.i !== item.i);
-        }
-        purged[breakpoint] = nextLayout;
-        storeLayout(nextLayout, breakpoint, purged as ResponsiveLayouts<B>);
       } else {
         pendingTransferInRef.current = item;
-        storeLayout(nextLayout, breakpoint);
       }
+      const synced: Record<string, Layout> = {};
+      for (const [bp, bpLayout] of Object.entries(
+        layoutsRef.current as Record<string, Layout | undefined>
+      )) {
+        if (!bpLayout) continue;
+        synced[bp] = bpLayout.filter(l => l.i !== item.i);
+      }
+      synced[breakpoint] = nextLayout;
+      storeLayout(nextLayout, breakpoint, synced as ResponsiveLayouts<B>);
     },
     // oxlint-disable-next-line react/exhaustive-deps
     [breakpoint]

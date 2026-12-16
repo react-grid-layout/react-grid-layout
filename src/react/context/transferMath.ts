@@ -17,12 +17,13 @@ import { computeDropPosition } from "../components/dropMath.js";
 export const TRANSFER_GHOST_ID = "__rgl-transfer-ghost__";
 
 /**
- * Pick a transient ghost id guaranteed not to collide with any item in `layout`.
+ * Pick a transient ghost id guaranteed not to collide with any item in `layout`
+ * or with an optional reserved id (such as the incoming dragged item's id).
  */
-export function uniqueGhostId(layout: Layout): string {
+export function uniqueGhostId(layout: Layout, reservedId?: string): string {
   let id = TRANSFER_GHOST_ID;
   let suffix = 0;
-  while (layout.some(it => it.i === id)) {
+  while (id === reservedId || layout.some(it => it.i === id)) {
     id = `${TRANSFER_GHOST_ID}:${++suffix}`;
   }
   return id;
