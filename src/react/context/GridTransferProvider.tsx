@@ -17,7 +17,11 @@ import type {
   PickTargetFn
 } from "../../core/types.js";
 import { devWarn } from "../../core/dev.js";
-import { getDragGrabInfo } from "../components/GridItem.js";
+import {
+  getDragGrabInfo,
+  measureDragGrab,
+  type DragGrabInfo
+} from "../components/GridItem.js";
 import {
   GridTransferContext,
   type GridTransferCoordinator,
@@ -206,34 +210,26 @@ export function GridTransferProvider({
       start(sourceGridId, item, clientX, clientY, draggedNode) {
         // First active transfer owns the coordinator until it finishes/cancels.
         if (active && active.sourceGridId !== sourceGridId) return;
-        const grab = draggedNode ? getDragGrabInfo(draggedNode) : undefined;
-        const rect = grab ? undefined : draggedNode?.getBoundingClientRect();
-        const width = grab?.width ?? rect?.width ?? 0;
-        const height = grab?.height ?? rect?.height ?? 0;
-        const grabOffsetX =
-          grab !== undefined
-            ? grab.offsetX
-            : rect && width > 0
-              ? clientX - rect.left
-              : width / 2;
-        const grabOffsetY =
-          grab !== undefined
-            ? grab.offsetY
-            : rect && height > 0
-              ? clientY - rect.top
-              : height / 2;
+        const grab: DragGrabInfo = draggedNode
+          ? (getDragGrabInfo(draggedNode) ??
+            measureDragGrab(
+              draggedNode.getBoundingClientRect(),
+              clientX,
+              clientY
+            ))
+          : { offsetX: 0, offsetY: 0, width: 0, height: 0 };
 
         active = {
           sourceGridId,
           item,
           overGridId: null,
-          width,
-          height,
-          grabOffsetX,
-          grabOffsetY
+          width: grab.width,
+          height: grab.height,
+          grabOffsetX: grab.offsetX,
+          grabOffsetY: grab.offsetY
         };
         if (propsRef.current.renderOverlay) {
-          emitOverlayMove(clientX - grabOffsetX, clientY - grabOffsetY);
+          emitOverlayMove(clientX - grab.offsetX, clientY - grab.offsetY);
           emitOverlaySession(toSession(active));
         }
       },

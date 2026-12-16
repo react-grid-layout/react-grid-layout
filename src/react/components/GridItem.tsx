@@ -166,9 +166,25 @@ export interface DragGrabInfo {
   readonly offsetY: number;
   readonly width: number;
   readonly height: number;
+  readonly touchId?: number;
 }
 
 const dragGrabInfo = new WeakMap<HTMLElement, DragGrabInfo>();
+
+export function measureDragGrab(
+  rect: DOMRect,
+  clientX: number,
+  clientY: number,
+  touchId?: number
+): DragGrabInfo {
+  return {
+    offsetX: rect.width > 0 ? clientX - rect.left : rect.width / 2,
+    offsetY: rect.height > 0 ? clientY - rect.top : rect.height / 2,
+    width: rect.width,
+    height: rect.height,
+    touchId
+  };
+}
 
 /** Initial pointer-to-node offset captured at mousedown/touchstart (before dragThreshold). */
 export function getDragGrabInfo(node: HTMLElement): DragGrabInfo | undefined {
@@ -325,12 +341,15 @@ function GridItemInner(props: GridItemProps): ReactElement {
 
     const parent = offsetParent.getBoundingClientRect();
     const rect = node.getBoundingClientRect();
-    dragGrabInfo.set(node, {
-      offsetX: rect.width > 0 ? pointer.clientX - rect.left : rect.width / 2,
-      offsetY: rect.height > 0 ? pointer.clientY - rect.top : rect.height / 2,
-      width: rect.width,
-      height: rect.height
-    });
+    dragGrabInfo.set(
+      node,
+      measureDragGrab(
+        rect,
+        pointer.clientX,
+        pointer.clientY,
+        pointer.identifier
+      )
+    );
     let { left, top } = rect;
     if (positionStrategy.calcDragPosition) {
       // Page coordinates scaled by the strategy (#2231).
