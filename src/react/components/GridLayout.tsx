@@ -464,6 +464,8 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     allowOverlap,
     transformScale,
     dragBounded: drag.bounded,
+    isDroppable,
+    droppingItemId: droppingItem.i,
     onLayoutChange,
     warnScope,
     _transferBreakpoint,
@@ -602,8 +604,10 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         transferEnvRef.current.transferConfig?.canAccept?.(item, fromGridId) ??
         true,
       hasItem: itemId =>
-        itemId !== transferGhostRef.current?.i &&
-        layoutMapRef.current.has(itemId),
+        (transferEnvRef.current.isDroppable &&
+          itemId === transferEnvRef.current.droppingItemId) ||
+        (itemId !== transferGhostRef.current?.i &&
+          layoutMapRef.current.has(itemId)),
       isBusy: () =>
         oldResizeItemRef.current !== null ||
         oldDragItemRef.current !== null ||
@@ -1395,26 +1399,31 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         let finalSourceLayout: Layout | null = null;
         try {
           if (ptr) {
-            prepared = coord.prepareDrop(
-              gridId,
-              gestureId,
-              l,
-              ptr.clientX,
-              ptr.clientY,
-              data.node,
-              data.e
+            const preDrag = sourcePreDragLayoutRef.current ?? currentLayout;
+            const reconciledSource = reconcileSnapshot(
+              transferEnvRef.current,
+              preDrag,
+              sourcePreDragMetaRef.current ?? prevRef.current
             );
-            if (prepared) {
-              const preDrag = sourcePreDragLayoutRef.current ?? currentLayout;
-              const reconciledSource = reconcileSnapshot(
-                transferEnvRef.current,
-                preDrag,
-                sourcePreDragMetaRef.current ?? prevRef.current
+            const currentItem = reconciledSource.find(li => li.i === i);
+            if (currentItem && canTransferItem(currentItem)) {
+              prepared = coord.prepareDrop(
+                gridId,
+                gestureId,
+                currentItem,
+                ptr.clientX,
+                ptr.clientY,
+                data.node,
+                data.e
               );
-              finalSourceLayout = compactor.compact(
-                cloneLayout(reconciledSource.filter(li => li.i !== i)),
-                cols
-              );
+              if (prepared) {
+                finalSourceLayout = compactor.compact(
+                  cloneLayout(reconciledSource.filter(li => li.i !== i)),
+                  cols
+                );
+              }
+            } else if (wasOverPeer) {
+              coord.cancel(gridId, gestureId);
             }
           } else if (wasOverPeer) {
             coord.cancel(gridId, gestureId);

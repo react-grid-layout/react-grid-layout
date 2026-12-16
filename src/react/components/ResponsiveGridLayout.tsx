@@ -261,16 +261,23 @@ function ResponsiveGridLayoutInner<B extends Breakpoint = string>(
               add: clampTransferredItem(rawPending.add, newCols, maxRows)
             }
           : rawPending;
+      let baseLayout = findOrGenerateResponsiveLayout(
+        known,
+        breakpoints,
+        newBreakpoint,
+        breakpoint,
+        newCols,
+        compactor,
+        colsConfig
+      );
+      if (generated && pendingTransfer?.add != null) {
+        const pendingId = pendingTransfer.add.i;
+        baseLayout = baseLayout.map(it =>
+          it.i === pendingId ? clampTransferredItem(it, newCols, maxRows) : it
+        );
+      }
       const newLayout = synchronizeLayoutWithChildren(
-        findOrGenerateResponsiveLayout(
-          known,
-          breakpoints,
-          newBreakpoint,
-          breakpoint,
-          newCols,
-          compactor,
-          colsConfig
-        ),
+        baseLayout,
         children,
         newCols,
         compactor,

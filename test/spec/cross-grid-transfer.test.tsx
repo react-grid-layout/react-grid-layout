@@ -3654,6 +3654,144 @@ describe("GridTransferProvider & cross-grid transfer", () => {
     mouse(document, "mouseup", 50, 50);
   });
 
+  it("clamps minW on an unsaved generated ResponsiveGridLayout breakpoint after transfer", () => {
+    let switchWidth!: (w: number) => void;
+    const rightLayoutsLog: Layout[] = [];
+
+    function App() {
+      const [width, setWidth] = useState(1200);
+      switchWidth = setWidth;
+      return (
+        <GridTransferProvider>
+          <ResponsiveGridLayout
+            width={width}
+            breakpoints={{ lg: 1000, sm: 0 }}
+            cols={{ lg: 4, sm: 2 }}
+            rowHeight={100}
+            margin={[0, 0]}
+            containerPadding={[0, 0]}
+            dragConfig={{ threshold: 0 }}
+            layouts={{
+              lg: [{ i: "wide", x: 0, y: 0, w: 4, minW: 4, h: 1 }]
+            }}
+            transferConfig={{ gridId: "r-left" }}
+          >
+            <div key="wide" data-id="wide">
+              wide
+            </div>
+          </ResponsiveGridLayout>
+          <ResponsiveGridLayout
+            width={width}
+            breakpoints={{ lg: 1000, sm: 0 }}
+            cols={{ lg: 4, sm: 2 }}
+            rowHeight={100}
+            margin={[0, 0]}
+            containerPadding={[0, 0]}
+            dragConfig={{ threshold: 0 }}
+            // Only lg is saved; sm must be generated and still clamp minW: 4 -> 2.
+            layouts={{
+              lg: [{ i: "c", x: 0, y: 0, w: 2, h: 1 }]
+            }}
+            transferConfig={{ gridId: "r-right" }}
+            onLayoutChange={l => rightLayoutsLog.push(l)}
+          >
+            <div key="c" data-id="c">
+              c
+            </div>
+          </ResponsiveGridLayout>
+        </GridTransferProvider>
+      );
+    }
+
+    const { container } = render(<App />);
+    const { leftGrid } = setupTwoGridGeometry(container);
+
+    const wide = leftGrid.querySelector('[data-id="wide"]') as HTMLElement;
+    mouse(wide, "mousedown", 50, 50);
+    mouse(document, "mousemove", 600, 150);
+    mouse(document, "mouseup", 600, 150);
+
+    const before = rightLayoutsLog.length;
+    act(() => switchWidth(500));
+    expect(rightLayoutsLog.length).toBeGreaterThan(before);
+    const wideInSm = rightLayoutsLog[rightLayoutsLog.length - 1]!.find(
+      it => it.i === "wide"
+    );
+    expect(wideInSm).toMatchObject({ w: 2, minW: 2 });
+  });
+
+  it("evaluates canAccept against current controlled source props updated mid-drag and rejects droppable reserved id", () => {
+    let makeStatic!: () => void;
+    const onTransfer = jest.fn();
+
+    function App() {
+      const [left, setLeft] = useState<Layout>([
+        { i: "a", x: 0, y: 0, w: 2, h: 1 },
+        { i: "__drop__", x: 2, y: 0, w: 2, h: 1 }
+      ]);
+      makeStatic = () =>
+        setLeft([
+          { i: "a", x: 0, y: 0, w: 2, h: 1, static: true },
+          { i: "__drop__", x: 2, y: 0, w: 2, h: 1 }
+        ]);
+      return (
+        <GridTransferProvider onTransfer={onTransfer}>
+          <GridLayout
+            width={400}
+            gridConfig={baseGridConfig}
+            dragConfig={{ threshold: 0 }}
+            layout={left}
+            transferConfig={{ gridId: "left" }}
+          >
+            {left.map(it => (
+              <div key={it.i} data-id={it.i}>
+                {it.i}
+              </div>
+            ))}
+          </GridLayout>
+          <GridLayout
+            width={400}
+            gridConfig={baseGridConfig}
+            dropConfig={{
+              enabled: true,
+              defaultItem: { i: "__drop__", w: 1, h: 1 }
+            }}
+            layout={[]}
+            transferConfig={{
+              gridId: "right",
+              canAccept: item => !item.static
+            }}
+          >
+            {[]}
+          </GridLayout>
+        </GridTransferProvider>
+      );
+    }
+
+    const { container } = render(<App />);
+    const { leftGrid, rightGrid } = setupTwoGridGeometry(container);
+
+    // 1. Source updates item "a" to static: true mid-drag -> target canAccept rejects on drop.
+    const itemA = leftGrid.querySelector('[data-id="a"]') as HTMLElement;
+    mouse(itemA, "mousedown", 50, 50);
+    mouse(document, "mousemove", 600, 50);
+    act(() => makeStatic());
+    mouse(document, "mouseup", 600, 50);
+    expect(onTransfer).not.toHaveBeenCalled();
+
+    // 2. Item whose id collides with target's active droppingItem.i ("__drop__") is rejected.
+    const itemDrop = leftGrid.querySelector(
+      '[data-id="__drop__"]'
+    ) as HTMLElement;
+    mouse(itemDrop, "mousedown", 250, 50);
+    mouse(document, "mousemove", 600, 50);
+    expect(rightGrid.querySelectorAll(".react-grid-placeholder")).toHaveLength(
+      0
+    );
+    mouse(document, "mouseup", 600, 50);
+    expect(onTransfer).not.toHaveBeenCalled();
+  });
+
   it("exports GridTransferProvider and pickTarget from index-dev.js for examples", async () => {
     const devEntry = (await import("../../index-dev.js")) as unknown as {
       GridTransferProvider: unknown;
