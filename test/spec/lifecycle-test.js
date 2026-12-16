@@ -3,15 +3,40 @@
 import React, { StrictMode } from "react";
 import _ from "lodash";
 import { render, screen, act } from "@testing-library/react";
-import ReactGridLayout from "../../src/legacy/ReactGridLayout";
+import { ReactGridLayout } from "./helpers/v1Props";
 import { GridLayout as GridLayoutV2 } from "../../src/react/components/GridLayout";
 import { GridItem } from "../../src/react/components/GridItem";
-import ResponsiveReactGridLayout from "../../src/legacy/ResponsiveReactGridLayout";
+import { ResponsiveReactGridLayout } from "./helpers/v1Props";
 import BasicLayout from "../examples/01-basic";
 import ShowcaseLayout from "../examples/00-showcase";
 import DroppableLayout from "../examples/12-drag-from-outside";
 import ResizableLayout from "../examples/17-resizable-handles";
+import { absoluteStrategy } from "../../src/core/position";
 import deepFreeze from "../util/deepFreeze";
+
+// Examples import from "react-grid-layout"; resolve to the real v3 exports.
+jest.mock("react-grid-layout", () => {
+  const { GridLayout } = require("../../src/react/components/GridLayout");
+  const {
+    ResponsiveGridLayout
+  } = require("../../src/react/components/ResponsiveGridLayout");
+  const mod = Object.assign(
+    props => require("react").createElement(GridLayout, props),
+    {
+      default: GridLayout,
+      GridLayout,
+      ReactGridLayout: GridLayout,
+      Responsive: ResponsiveGridLayout,
+      ResponsiveGridLayout,
+      useContainerWidth: require("../../src/react/hooks/useContainerWidth")
+        .useContainerWidth
+    },
+    require("../../src/core/constraints"),
+    require("../../src/core/compactors"),
+    require("../../src/core/position")
+  );
+  return Object.assign(mod, { __esModule: true });
+});
 import { dropExternal } from "../golden-react/drop";
 
 // Helper to dispatch native mouse events (needed for react-draggable/react-resizable)
@@ -101,7 +126,7 @@ describe("Lifecycle tests", function () {
       isDraggable: false,
       isResizable: false,
       isBounded: false,
-      useCSSTransforms: false
+      positionStrategy: absoluteStrategy
     };
 
     it("Basic Render", () => {
@@ -351,7 +376,7 @@ describe("Lifecycle tests", function () {
       });
     });
 
-    describe("WidthProvider", () => {
+    describe("width measurement (WidthProvider-style HOC over useContainerWidth)", () => {
       beforeEach(() => {
         // Clear resize observers between tests
         global.__resizeObservers__ = [];
@@ -2639,14 +2664,16 @@ describe("Lifecycle tests", function () {
 
   // Regression: v1's Responsive was a class and accepted a ref; v2's function
   // component dropped it. ref.current must resolve to the grid container.
-  describe("legacy Responsive ref forwarding (#2244)", function () {
+  describe("Responsive ref forwarding (#2244)", function () {
     it("forwards a ref to the grid container via forwardRef", function () {
       const ref = React.createRef();
-      const layout = [{ i: "a", x: 0, y: 0, w: 2, h: 2 }];
+      const {
+        ResponsiveGridLayout
+      } = require("../../src/react/components/ResponsiveGridLayout");
       render(
-        <ResponsiveReactGridLayout
+        <ResponsiveGridLayout
           ref={ref}
-          layout={layout}
+          layouts={{ lg: [{ i: "a", x: 0, y: 0, w: 2, h: 2 }] }}
           cols={{ lg: 12, md: 10, sm: 6, xs: 4, xxs: 2 }}
           rowHeight={30}
           width={1000}
@@ -2657,7 +2684,7 @@ describe("Lifecycle tests", function () {
       expect(ref.current.className).toContain("react-grid-layout");
     });
 
-    it("also forwards a ref on the v2 ResponsiveGridLayout", function () {
+    it("also forwards a ref without any layouts", function () {
       const ref = React.createRef();
       const {
         ResponsiveGridLayout

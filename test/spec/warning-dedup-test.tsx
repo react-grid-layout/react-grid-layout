@@ -3,16 +3,12 @@ import { render } from "@testing-library/react";
 import { validateLayoutInput } from "../../src/core";
 import { resetDevWarnings } from "../../src/core/dev";
 import type { Layout } from "../../src/core/types";
-import {
-  GridItem,
-  GridLayout,
-  ResponsiveGridLayout
-} from "../../src/react/components";
+import { GridLayout } from "../../src/react/components/GridLayout";
+import { ResponsiveGridLayout } from "../../src/react/components/ResponsiveGridLayout";
 import { useGridLayout } from "../../src/react/hooks/useGridLayout";
 import { dropExternal } from "../golden-react/drop";
 
-// RGL_W002 and RGL_W009 warn once per grid (or once per page for direct
-// GridItems), not once per render, dragover or item. A console-guarded test
+// RGL_W002 warns once per grid, not once per render, dragover or item. A console-guarded test
 // suite fails on every repeat.
 
 let warn: jest.SpyInstance;
@@ -201,36 +197,5 @@ describe("RGL_W002 is for geometry, not constraints", () => {
       </ResponsiveGridLayout>
     );
     expect(count("RGL_W002")).toBe(0);
-  });
-});
-
-describe("RGL_W009 once per page", () => {
-  test("many direct GridItems with live flags warn once", () => {
-    const props = {
-      cols: 12,
-      containerWidth: 1200,
-      margin: [10, 10] as const,
-      containerPadding: [10, 10] as const,
-      rowHeight: 30,
-      maxRows: Infinity,
-      isDraggable: false,
-      isResizable: false,
-      isBounded: false,
-      x: 0,
-      y: 0,
-      w: 1,
-      h: 1,
-      useCSSTransforms: false
-    };
-    render(
-      <>
-        {["a", "b", "c", "d"].map(i => (
-          <GridItem key={i} {...props} i={i}>
-            <div />
-          </GridItem>
-        ))}
-      </>
-    );
-    expect(count("RGL_W009")).toBe(1);
   });
 });

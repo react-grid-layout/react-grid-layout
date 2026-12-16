@@ -69,10 +69,10 @@ function makeContainer(
   } as unknown as HTMLElement;
 }
 
-function mockComputedStyle(overflowY: string) {
+function mockComputedStyle(overflowY: string, overflowX = "auto") {
   const orig = globalThis.getComputedStyle;
   (globalThis as any).getComputedStyle = () =>
-    ({ overflowY, overflowX: "auto" }) as CSSStyleDeclaration;
+    ({ overflowY, overflowX }) as CSSStyleDeclaration;
   return () => {
     (globalThis as any).getComputedStyle = orig;
   };
@@ -100,13 +100,13 @@ describe("edgeScroll (#2232)", () => {
     });
 
     it("does not scroll when no scrollable element exists", () => {
-      const restore = mockComputedStyle("visible"); // overflowY: visible -> not scrollable
+      const restore = mockComputedStyle("visible", "visible");
       const leaf = makeContainer();
       leaf.parentElement = null;
       const controller = createEdgeScrollController(leaf);
       controller.feed(190, 190); // near bottom edge, but nothing scrollable
       if (rafCallback) rafCallback();
-      // No scroll happens because scrollContainer is null.
+      // No ancestor allows scrolling on either axis.
       expect(leaf.scrollTop).toBe(0);
       expect(leaf.scrollLeft).toBe(0);
       controller.stop();
@@ -166,9 +166,63 @@ describe("edgeScroll (#2232)", () => {
       restore();
     });
 
+    it("scrolls a container with horizontal overflow only", () => {
+      const restore = mockComputedStyle("hidden");
+      try {
+        const container = makeContainer({
+          scrollHeight: 200,
+          clientHeight: 200
+        });
+        const controller = createEdgeScrollController(container);
+        controller.feed(190, 100);
+        rafCallback!();
+        expect(container.scrollLeft).toBe(12);
+        controller.stop();
+      } finally {
+        restore();
+      }
+    });
+
+    it("starts scrolling when horizontal overflow appears during a drag", () => {
+      const restore = mockComputedStyle("hidden");
+      const container = makeContainer({ scrollWidth: 200, scrollHeight: 200 });
+      const controller = createEdgeScrollController(container);
+      try {
+        controller.feed(190, 100);
+        rafCallback!();
+        expect(container.scrollLeft).toBe(0);
+
+        Object.defineProperty(container, "scrollWidth", { value: 400 });
+        rafCallback!();
+        expect(container.scrollLeft).toBe(12);
+      } finally {
+        controller.stop();
+        restore();
+      }
+    });
+
+    it("finds a scroll container for each axis", () => {
+      const restore = mockComputedStyle("auto");
+      try {
+        const vertical = makeContainer({ scrollWidth: 200, clientWidth: 200 });
+        const horizontal = makeContainer({
+          scrollHeight: 200,
+          clientHeight: 200
+        });
+        Object.defineProperty(horizontal, "parentElement", { value: vertical });
+        const controller = createEdgeScrollController(horizontal);
+        controller.feed(190, 190);
+        rafCallback!();
+        expect(horizontal.scrollLeft).toBe(12);
+        expect(vertical.scrollTop).toBe(12);
+        controller.stop();
+      } finally {
+        restore();
+      }
+    });
+
     it("scrolls left/right when near the horizontal edges", () => {
       const restore = mockComputedStyle("auto");
-      // scrollHeight > clientHeight so the container is detected as scrollable.
       const container = makeContainer({
         scrollLeft: 100,
         scrollTop: 0,

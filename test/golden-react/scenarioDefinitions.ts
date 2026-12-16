@@ -3,7 +3,6 @@ import type { Layout } from "../../src/core/types";
 export type Variant = {
   name: string;
   strict?: boolean;
-  api?: "v2" | "legacy";
   strategy?: "transform" | "absolute" | "scaled";
   compact?: "vertical" | "horizontal" | "wrap" | null;
   preventCollision?: boolean;
@@ -21,9 +20,7 @@ export const variants: Variant[] = [
   { name: "absolute", compact: null, strategy: "absolute" },
   { name: "scaled", compact: null, strategy: "scaled" },
   { name: "bounded", compact: null, bounded: true },
-  { name: "strict", compact: "vertical", strict: true },
-  { name: "legacy", compact: "vertical", api: "legacy" },
-  { name: "legacy-scaled", compact: null, api: "legacy", strategy: "scaled" }
+  { name: "strict", compact: "vertical", strict: true }
 ];
 
 export const gridConfig = {
@@ -107,7 +104,7 @@ export const browserScenarios: BrowserScenario[] = [
     id: "drag-directions",
     layout: initialLayout,
     variants: variants.filter(
-      v => !["prevent", "overlap", "bounded", "legacy-scaled"].includes(v.name)
+      v => !["prevent", "overlap", "bounded"].includes(v.name)
     ),
     gestures: directionMoves.map(moves => ({ moves, origin: [0.2, 0.2] }))
   },
@@ -120,8 +117,7 @@ export const browserScenarios: BrowserScenario[] = [
       "wrap",
       "prevent",
       "overlap",
-      "strict",
-      "legacy"
+      "strict"
     ]),
     gestures: [{ moves: pushMoves, origin: [0.2, 0.2] }]
   },
@@ -134,7 +130,7 @@ export const browserScenarios: BrowserScenario[] = [
   {
     id: "net-zero-drag",
     layout: initialLayout,
-    variants: select(["vertical", "none", "legacy", "strict"]),
+    variants: select(["vertical", "none", "strict"]),
     gestures: [{ moves: netZeroMoves, origin: [0.2, 0.2] }]
   },
   ...resizeAxes.map(axis => ({

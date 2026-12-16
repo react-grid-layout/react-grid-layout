@@ -1,4 +1,7 @@
-import { indexable } from "../../src/core/compaction/cellIndex";
+import {
+  MIN_INDEXED_ITEMS,
+  indexable
+} from "../../src/core/compaction/cellIndex";
 import { classicCompactor } from "../../src/core/compaction/classic";
 import type { LayoutItem } from "../../src/core/types";
 import { HORIZONTAL, VERTICAL } from "../../src/core/geometry/axis";
@@ -59,7 +62,7 @@ describe("classic compaction on the indexed path", () => {
     };
     const int = (n: number) => Math.floor(random() * n);
     const cols = 1 + int(12);
-    const n = 1 + int(random() < 0.2 ? 100 : 40);
+    const n = MIN_INDEXED_ITEMS + int(random() < 0.2 ? 70 : 20);
     const statics = random() < 0.4 ? 0 : random() * 0.25;
     const tall = random() < 0.25;
     const layout = Array.from({ length: n }, (_, index) => {
@@ -110,7 +113,48 @@ function countMapLookups<T>(run: () => T): { result: T; lookups: number } {
   }
 }
 
+/** Unique, valid items that clear the minimum size on their own. */
+function padding(cols: number): LayoutItem[] {
+  return Array.from({ length: MIN_INDEXED_ITEMS }, (_, k) => ({
+    i: `pad${k}`,
+    x: k % cols,
+    y: 10 + Math.floor(k / cols),
+    w: 1,
+    h: 1
+  }));
+}
+
 describe("classic compaction index gate", () => {
+  it.each([
+    ["a fractional x", { x: 0.5 }, 4],
+    ["a fractional height", { h: 1.5 }, 4],
+    ["a negative x", { x: -1 }, 4],
+    ["a negative y", { y: -1 }, 4],
+    ["a zero width", { w: 0 }, 4],
+    ["a width past cols", { w: 5 }, 4],
+    ["a right edge past 48 columns", { x: 47, w: 2 }, 48],
+    ["a bottom edge past the safe integers", { y: Number.MAX_SAFE_INTEGER }, 4]
+  ])("rejects %s in a layout past the minimum size", (_, bad, cols) => {
+    const layout = [
+      { i: "bad", x: 0, y: 0, w: 1, h: 1, ...bad },
+      ...padding(cols)
+    ];
+    expect(indexable(layout, cols)).toBe(false);
+    expect(indexable(padding(cols), cols)).toBe(true);
+  });
+
+  it("keeps grids under the minimum size on the scan path", () => {
+    const layout = Array.from({ length: MIN_INDEXED_ITEMS }, (_, k) => ({
+      i: String(k),
+      x: k % 12,
+      y: Math.floor(k / 12),
+      w: 1,
+      h: 1
+    }));
+    expect(indexable(layout.slice(1), 12)).toBe(false);
+    expect(indexable(layout, 12)).toBe(true);
+  });
+
   it.each([VERTICAL, HORIZONTAL])(
     "keeps repeated-id integer layouts on the scan path ($pos)",
     axis => {
@@ -118,10 +162,12 @@ describe("classic compaction index gate", () => {
         layout: [
           { i: "dup", x: 0, y: 0, w: 2, h: 2 },
           { i: "dup", x: 1, y: 1, w: 2, h: 2 },
-          { i: "a", x: 0, y: 3, w: 1, h: 1, static: true }
+          { i: "a", x: 0, y: 3, w: 1, h: 1, static: true },
+          ...padding(4)
         ],
         cols: 4
       };
+      expect(args.layout.length).toBeGreaterThanOrEqual(MIN_INDEXED_ITEMS);
       expect(indexable(args.layout, args.cols)).toBe(false);
       expect(outcome(args, classicCompactor(axis).compact)).toEqual(
         outcome(args, legacyClassicCompactor(axis).compact)
@@ -203,7 +249,15 @@ describe("classic compaction index gate", () => {
     const args = {
       layout: [
         { i: "static", x: 0, y: 1_000_000_000, w: 1, h: 1, static: true },
-        { i: "far", x: 1, y: 1_000_000_000, w: 1, h: 1 }
+        { i: "far", x: 1, y: 1_000_000_000, w: 1, h: 1 },
+        // Padding so the layout clears the index's minimum size.
+        ...Array.from({ length: MIN_INDEXED_ITEMS }, (_, k) => ({
+          i: `pad${k}`,
+          x: 1,
+          y: 1_000_000_001 + k,
+          w: 1,
+          h: 1
+        }))
       ],
       cols: 2
     };

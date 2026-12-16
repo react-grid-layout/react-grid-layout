@@ -5,7 +5,7 @@
  */
 
 import React from "react";
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { GridLayout } from "../../src/react/components/GridLayout";
 
 // Queue rAF callbacks instead of running them synchronously (the global test
@@ -39,7 +39,7 @@ function dispatchDragEvent(
   });
 }
 
-describe("#2312 edge auto-scroll after an external drop", () => {
+describe("edge auto-scroll during drag and drop", () => {
   beforeEach(() => {
     rafQueue = new Map();
     globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
@@ -55,6 +55,143 @@ describe("#2312 edge auto-scroll after an external drop", () => {
   afterEach(() => {
     globalThis.requestAnimationFrame = originalRAF;
     globalThis.cancelAnimationFrame = originalCancel;
+  });
+
+  it.each(["touchEnd", "touchCancel"] as const)(
+    "follows the dragged touch until %s (#2374)",
+    end => {
+      const onDragStart = jest.fn();
+      const { container } = render(
+        <div style={{ height: 200, overflowY: "auto" }}>
+          <GridLayout
+            width={1200}
+            layout={[{ i: "a", x: 0, y: 0, w: 2, h: 2 }]}
+            onDragStart={onDragStart}
+          >
+            <div key="a">a</div>
+          </GridLayout>
+        </div>
+      );
+      const scroller = container.firstElementChild!;
+      jest.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+        ...scroller.getBoundingClientRect(),
+        top: 0,
+        bottom: 200
+      });
+      Object.defineProperties(scroller, {
+        clientHeight: { value: 200 },
+        scrollHeight: { value: 1000 }
+      });
+      const item = container.querySelector(".react-grid-item")!;
+      const finger = { identifier: 0, clientX: 100, clientY: 100 };
+      const other = { identifier: 1, clientX: 100, clientY: 0 };
+      fireEvent.touchStart(item, {
+        targetTouches: [finger],
+        changedTouches: [finger]
+      });
+
+      // A second finger must not trigger the threshold or steer the scroll.
+      const near = { ...finger, clientY: 101 };
+      fireEvent.touchMove(item, {
+        targetTouches: [other, near],
+        changedTouches: [near]
+      });
+      const startsBelowThreshold = onDragStart.mock.calls.length;
+
+      const edge = { ...finger, clientY: 190 };
+      fireEvent.touchMove(item, {
+        targetTouches: [other, edge],
+        changedTouches: [edge]
+      });
+      flushFrame();
+      const beforeCancel = scroller.scrollTop;
+      fireEvent.touchCancel(item, {
+        targetTouches: [edge],
+        changedTouches: [other]
+      });
+      flushFrame();
+      const scrolled = scroller.scrollTop;
+      fireEvent[end](item, { targetTouches: [], changedTouches: [edge] });
+      flushFrame();
+
+      expect(startsBelowThreshold).toBe(0);
+      expect(onDragStart).toHaveBeenCalledTimes(1);
+      expect(beforeCancel).toBeGreaterThan(0);
+      expect(scrolled).toBeGreaterThan(beforeCancel);
+      expect(scroller.scrollTop).toBe(scrolled);
+    }
+  );
+
+  it("stops scrolling when the cancel of the dragged touch hits the document", () => {
+    const { container } = render(
+      <div style={{ height: 200, overflowY: "auto" }}>
+        <GridLayout width={1200} layout={[{ i: "a", x: 0, y: 0, w: 2, h: 2 }]}>
+          <div key="a">a</div>
+        </GridLayout>
+      </div>
+    );
+    const scroller = container.firstElementChild!;
+    jest.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+      ...scroller.getBoundingClientRect(),
+      top: 0,
+      bottom: 200
+    });
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 200 },
+      scrollHeight: { value: 1000 }
+    });
+    const item = container.querySelector(".react-grid-item")!;
+    const finger = { identifier: 0, clientX: 100, clientY: 100 };
+    const edge = { ...finger, clientY: 190 };
+    fireEvent.touchStart(item, {
+      targetTouches: [finger],
+      changedTouches: [finger]
+    });
+    fireEvent.touchMove(item, {
+      targetTouches: [edge],
+      changedTouches: [edge]
+    });
+    flushFrame();
+    const scrolled = scroller.scrollTop;
+    expect(scrolled).toBeGreaterThan(0);
+
+    fireEvent.touchCancel(document, { changedTouches: [edge] });
+    flushFrame();
+    expect(scroller.scrollTop).toBe(scrolled);
+  });
+
+  it("reads touches from array-like touch lists", () => {
+    const onDragStart = jest.fn();
+    const { container } = render(
+      <GridLayout
+        width={1200}
+        layout={[{ i: "a", x: 0, y: 0, w: 2, h: 2 }]}
+        onDragStart={onDragStart}
+      >
+        <div key="a">a</div>
+      </GridLayout>
+    );
+    const item = container.querySelector(".react-grid-item")!;
+    const list = (touch: object) => ({
+      0: touch,
+      length: 1,
+      item: () => touch
+    });
+    const start = { identifier: 0, clientX: 10, clientY: 10 };
+    const moved = { ...start, clientX: 60 };
+    const touch = (type: string, point: object) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperties(event, {
+        targetTouches: { value: list(point) },
+        changedTouches: { value: list(point) }
+      });
+      act(() => {
+        item.dispatchEvent(event);
+      });
+    };
+    touch("touchstart", start);
+    touch("touchmove", moved);
+    expect(onDragStart).toHaveBeenCalledTimes(1);
   });
 
   it("stops scrolling the container once the item is dropped", () => {

@@ -6,7 +6,6 @@ import {
   transformStrategy,
   createScaledStrategy
 } from "react-grid-layout/core";
-import LegacyGridLayout from "react-grid-layout/legacy";
 import { wrapCompactor } from "react-grid-layout/extras";
 import {
   browserScenarios,
@@ -149,43 +148,23 @@ function ScenarioApp() {
     : id?.startsWith("preview-")
       ? id.slice(8)
       : "se";
-  const Component = responsive
-    ? Responsive
-    : variant.api === "legacy"
-      ? LegacyGridLayout
-      : GridLayout;
-  const props =
-    variant.api === "legacy"
-      ? {
-          cols: 6,
-          rowHeight: 100,
-          margin: config.margin,
-          containerPadding: config.containerPadding,
-          compactType: compact,
-          preventCollision: !!variant.preventCollision,
-          allowOverlap: !!variant.allowOverlap,
-          isBounded: !!variant.bounded,
-          useCSSTransforms: variant.strategy !== "absolute",
-          transformScale: scale,
-          resizeHandles: [axis],
-          isDroppable: drop
-        }
-      : {
-          gridConfig: config,
-          compactor,
-          positionStrategy:
-            variant.strategy === "absolute"
-              ? absoluteStrategy
-              : variant.strategy === "scaled"
-                ? createScaledStrategy(scale)
-                : transformStrategy,
-          dragConfig: {
-            bounded: !!variant.bounded,
-            ...(id?.startsWith("preview-") ? { threshold: 0 } : {})
-          },
-          resizeConfig: { handles: [axis === "drag" ? "se" : axis] },
-          dropConfig: { enabled: drop }
-        };
+  const Component = responsive ? Responsive : GridLayout;
+  const props = {
+    gridConfig: config,
+    compactor,
+    positionStrategy:
+      variant.strategy === "absolute"
+        ? absoluteStrategy
+        : variant.strategy === "scaled"
+          ? createScaledStrategy(scale)
+          : transformStrategy,
+    dragConfig: {
+      bounded: !!variant.bounded,
+      ...(id?.startsWith("preview-") ? { threshold: 0 } : {})
+    },
+    resizeConfig: { handles: [axis === "drag" ? "se" : axis] },
+    dropConfig: { enabled: drop }
+  };
   return (
     <>
       <style>

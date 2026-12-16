@@ -106,10 +106,10 @@ module.exports = function instrument({ types: t, template }) {
           );
         }
         if (
-          name === "GridLayout" &&
+          name === "GridLayoutCore" &&
           file === "react/components/GridLayout.tsx"
         ) {
-          path.node.body.body.unshift(probe(state.rglHost, name));
+          path.node.body.body.unshift(probe(state.rglHost, "GridLayout"));
         }
       },
       Loop(path, state) {

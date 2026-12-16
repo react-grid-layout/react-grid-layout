@@ -42,8 +42,7 @@
     "baseUrl": ".",
     "paths": {
       "react-grid-layout": ["./src/index.ts"],
-      "react-grid-layout/core": ["./src/core/index.ts"],
-      "react-grid-layout/legacy": ["./src/legacy/index.ts"]
+      "react-grid-layout/core": ["./src/core/index.ts"]
     },
 
     // Skip checking node_modules

@@ -1,7 +1,6 @@
 import React from "react";
 import { act, render } from "@testing-library/react";
 import GridLayout from "../../src/react/components/GridLayout";
-import LegacyGridLayout from "../../src/legacy/ReactGridLayout";
 import GridItem from "../../src/react/components/GridItem";
 import {
   absoluteStrategy,
@@ -9,9 +8,6 @@ import {
   noCompactor,
   transformStrategy
 } from "../../src/core/index";
-
-const Modern = GridLayout;
-const Legacy = LegacyGridLayout;
 
 function mouse(node: Element | Document, type: string, x: number, y: number) {
   const event = new MouseEvent(type, {
@@ -29,12 +25,9 @@ function mouse(node: Element | Document, type: string, x: number, y: number) {
 }
 
 const modes = [
-  { name: "v2 transform", legacy: false, absolute: false, scale: 1 },
-  { name: "v2 absolute", legacy: false, absolute: true, scale: 1 },
-  { name: "v2 scaled", legacy: false, absolute: false, scale: 0.5 },
-  { name: "legacy transform", legacy: true, absolute: false, scale: 1 },
-  { name: "legacy absolute", legacy: true, absolute: true, scale: 1 },
-  { name: "legacy scaled", legacy: true, absolute: false, scale: 0.5 }
+  { name: "v2 transform", absolute: false, scale: 1 },
+  { name: "v2 absolute", absolute: true, scale: 1 },
+  { name: "v2 scaled", absolute: false, scale: 0.5 }
 ];
 
 function setup(mode: (typeof modes)[number]) {
@@ -56,33 +49,20 @@ function setup(mode: (typeof modes)[number]) {
     children
   };
   const result = render(
-    mode.legacy ? (
-      <Legacy
-        {...common}
-        cols={12}
-        rowHeight={100}
-        margin={[0, 0]}
-        containerPadding={[0, 0]}
-        compactType={null}
-        useCSSTransforms={!mode.absolute}
-        transformScale={mode.scale}
-      />
-    ) : (
-      <Modern
-        {...common}
-        gridConfig={{
-          cols: 12,
-          rowHeight: 100,
-          margin: [0, 0],
-          containerPadding: [0, 0]
-        }}
-        dragConfig={{ threshold: 0 }}
-        compactor={noCompactor}
-        positionStrategy={
-          mode.absolute ? absoluteStrategy : createScaledStrategy(mode.scale)
-        }
-      />
-    )
+    <GridLayout
+      {...common}
+      gridConfig={{
+        cols: 12,
+        rowHeight: 100,
+        margin: [0, 0],
+        containerPadding: [0, 0]
+      }}
+      dragConfig={{ threshold: 0 }}
+      compactor={noCompactor}
+      positionStrategy={
+        mode.absolute ? absoluteStrategy : createScaledStrategy(mode.scale)
+      }
+    />
   );
   return { ...result, onDrag, onDragStop, onResize, onResizeStop };
 }
@@ -226,14 +206,14 @@ it("does not trigger drag callbacks before the v2 threshold", () => {
   const onDragStart = jest.fn();
   const onDragStop = jest.fn();
   const { container } = render(
-    <Modern
+    <GridLayout
       width={1200}
       layout={[{ i: "a", x: 0, y: 0, w: 2, h: 2 }]}
       onDragStart={onDragStart}
       onDragStop={onDragStop}
     >
       <div key="a">a</div>
-    </Modern>
+    </GridLayout>
   );
   const item = container.querySelector(".react-grid-item")!;
   mouse(item, "mousedown", 0, 0);
@@ -244,9 +224,101 @@ it("does not trigger drag callbacks before the v2 threshold", () => {
   expect(container.querySelector(".react-grid-placeholder")).toBeNull();
 });
 
+it("keeps an item's size while a drag is pending (#2354)", () => {
+  // The column pitch is (1118.4 - 5 * 12) / 6 + 12 = 188.4px, so the gutter
+  // correction trims the item at x: 4 by one pixel when it is at rest.
+  const { container } = render(
+    <GridLayout
+      width={1118.4}
+      layout={[
+        { i: "a", x: 0, y: 0, w: 2, h: 2 },
+        { i: "b", x: 2, y: 0, w: 2, h: 2 },
+        { i: "c", x: 4, y: 0, w: 2, h: 2 }
+      ]}
+      gridConfig={{ cols: 6, margin: [12, 12], containerPadding: [0, 0] }}
+      dragConfig={{ threshold: 3 }}
+    >
+      <div key="a">a</div>
+      <div key="b">b</div>
+      <div key="c">c</div>
+    </GridLayout>
+  );
+  const items = Array.from(
+    container.querySelectorAll<HTMLElement>(".react-grid-item")
+  );
+  const size = (item: HTMLElement) => [item.style.width, item.style.height];
+  expect(items.map(item => item.style.width)).toEqual([
+    "365px",
+    "365px",
+    "364px"
+  ]);
+  for (const item of items) {
+    const atRest = size(item);
+    mouse(item, "mousedown", 0, 0);
+    expect(item.classList).toContain("react-draggable-dragging");
+    expect(size(item)).toEqual(atRest);
+    mouse(document, "mousemove", 1, 1);
+    expect(size(item)).toEqual(atRest);
+    mouse(document, "mouseup", 1, 1);
+    expect(item.classList).not.toContain("react-draggable-dragging");
+    expect(size(item)).toEqual(atRest);
+  }
+});
+
+it("starts a pending drag from where a resize left the item", () => {
+  const grid = (width: number) => (
+    <GridLayout
+      width={width}
+      layout={[{ i: "a", x: 2, y: 0, w: 1, h: 1 }]}
+      gridConfig={{ cols: 6, margin: [0, 0], containerPadding: [0, 0] }}
+      dragConfig={{ threshold: 3 }}
+    >
+      <div key="a">a</div>
+    </GridLayout>
+  );
+  const { container, rerender } = render(grid(1200));
+  const item = container.querySelector<HTMLElement>(".react-grid-item")!;
+  expect(item.style.transform).toBe("translate(400px,0px)");
+  // jsdom has no layout, so report the item's drawn position.
+  item.getBoundingClientRect = () =>
+    ({
+      left: Number(/translate\((-?[\d.]+)px/.exec(item.style.transform)![1]),
+      top: 0
+    }) as DOMRect;
+  mouse(item, "mousedown", 0, 0);
+  rerender(grid(600));
+  expect(item.style.transform).toBe("translate(200px,0px)");
+  mouse(document, "mousemove", 3, 0);
+  expect(item.style.transform).toBe("translate(203px,0px)");
+  mouse(document, "mouseup", 3, 0);
+  expect(item.style.transform).toBe("translate(200px,0px)");
+});
+
+it("starts a pending drag from the grid position, not a mid-transition one", () => {
+  const { container } = render(
+    <GridLayout
+      width={1200}
+      layout={[{ i: "a", x: 2, y: 0, w: 1, h: 1 }]}
+      gridConfig={{ cols: 6, margin: [0, 0], containerPadding: [0, 0] }}
+      dragConfig={{ threshold: 3 }}
+    >
+      <div key="a">a</div>
+    </GridLayout>
+  );
+  const item = container.querySelector<HTMLElement>(".react-grid-item")!;
+  expect(item.style.transform).toBe("translate(400px,0px)");
+  // The press lands while a CSS transition still shows the item at 300px.
+  item.getBoundingClientRect = () => ({ left: 300, top: 0 }) as DOMRect;
+  mouse(item, "mousedown", 0, 0);
+  expect(item.style.transform).toBe("translate(400px,0px)");
+  mouse(document, "mousemove", 3, 0);
+  expect(item.style.transform).toBe("translate(403px,0px)");
+  mouse(document, "mouseup", 3, 0);
+});
+
 it("retains pixel drag bounds and resize min/max constraints", () => {
   const { container } = render(
-    <Modern
+    <GridLayout
       width={1200}
       layout={[{ i: "a", x: 0, y: 0, w: 2, h: 2, maxW: 3, maxH: 3 }]}
       gridConfig={{
@@ -259,7 +331,7 @@ it("retains pixel drag bounds and resize min/max constraints", () => {
       dragConfig={{ bounded: true, threshold: 0 }}
     >
       <div key="a">a</div>
-    </Modern>
+    </GridLayout>
   );
   const grid = container.querySelector(".react-grid-layout")!;
   Object.defineProperty(grid, "clientHeight", { value: 400 });

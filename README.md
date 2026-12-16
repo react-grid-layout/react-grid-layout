@@ -68,20 +68,18 @@ See the [RFC](./rfcs/0001-v2-typescript-rewrite.md#breaking-changes-in-v2) for d
 | UMD bundle removed                                                                                                   | Use a bundler (Vite, webpack, esbuild)                                                                 |
 | `verticalCompact` removed                                                                                            | Use `compactType={null}` or `compactor={noCompactor}`                                                  |
 
-## Migrating from v1
+## Migrating from v1 / v2 to v3
 
-**Quick migration** - change your import to use the legacy wrapper:
+v3 removes the deprecated `react-grid-layout/legacy` wrapper and `WidthProvider` HOC. Import `GridLayout`, `Responsive`, and `useContainerWidth` from `react-grid-layout` directly:
 
 ```diff
-- import GridLayout, { Responsive, WidthProvider } from 'react-grid-layout';
-+ import GridLayout, { Responsive, WidthProvider } from 'react-grid-layout/legacy';
+- import GridLayout, { Responsive, WidthProvider } from 'react-grid-layout/legacy';
++ import GridLayout, { Responsive, useContainerWidth } from 'react-grid-layout';
 ```
 
-This provides **100% runtime API compatibility** with v1.
+**TypeScript users**: If you were using `@types/react-grid-layout`, note that v2/v3 ships its own types with some naming changes:
 
-**TypeScript users**: If you were using `@types/react-grid-layout`, note that v2 includes its own types with some naming changes:
-
-| Old (`@types/react-grid-layout`) | New (v2)            | Notes                   |
+| Old (`@types/react-grid-layout`) | New (v2/v3)         | Notes                   |
 | -------------------------------- | ------------------- | ----------------------- |
 | `RGL.Layout`                     | `LayoutItem`        | Single grid item        |
 | `RGL.Layout[]`                   | `Layout`            | Array of items          |
@@ -91,7 +89,7 @@ This provides **100% runtime API compatibility** with v1.
 - import RGL from 'react-grid-layout';
 - const item: RGL.Layout = { i: 'a', x: 0, y: 0, w: 1, h: 1 };
 - const layouts: RGL.Layouts = { lg: [item] };
-+ import { LayoutItem, ResponsiveLayouts } from 'react-grid-layout/legacy';
++ import { LayoutItem, ResponsiveLayouts } from 'react-grid-layout';
 + const item: LayoutItem = { i: 'a', x: 0, y: 0, w: 1, h: 1 };
 + const layouts: ResponsiveLayouts = { lg: [item] };
 ```
@@ -679,6 +677,9 @@ interface ReactGridLayoutProps {
   autoSize?: boolean; // Auto-size container height (default: true)
   className?: string;
   style?: React.CSSProperties;
+  placeholderProps?: React.AriaAttributes & {
+    [key: `data-${string}`]: string | number | boolean | undefined;
+  }; // data-* and ARIA attributes for the drag placeholder
   innerRef?: React.Ref<HTMLDivElement>;
 
   // Callbacks

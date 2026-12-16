@@ -1,6 +1,6 @@
 import React from "react";
 import { render, type RenderResult } from "@testing-library/react";
-import { deepEqual } from "fast-equals";
+import { deepEqual } from "../../../src/react/utils";
 import { withRecorder } from "../recorder";
 import { GridLayout } from "../../../src/react/components/GridLayout";
 import {

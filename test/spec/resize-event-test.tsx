@@ -39,7 +39,11 @@ jest.mock("react-resizable", () => {
 });
 
 // Import GridItem AFTER the mock is set up
-import { GridItem, type GridItemProps } from "../../src/react/index";
+import {
+  GridItem,
+  type GridItemProps
+} from "../../src/react/components/GridItem";
+import { absoluteStrategy } from "../../src/core/position";
 
 describe("#2264 resize callback event", () => {
   beforeEach(() => {
@@ -63,7 +67,7 @@ describe("#2264 resize callback event", () => {
       isDraggable: false,
       isResizable: true,
       isBounded: false,
-      useCSSTransforms: false,
+      positionStrategy: absoluteStrategy,
       ...overrides
     };
     render(<GridItem {...props} />);

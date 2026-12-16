@@ -28,7 +28,7 @@ are excluded. Each mouse event uses Testing Library's own `act` boundary.
 | `drag-10/packed`                                     | 50/500/2000 | Ten bounded 100px horizontal mousemoves                                  |
 | `drag-subcell-10/packed`                             | 50/500/2000 | Ten 1px mousemoves within the initial cell                               |
 | `resize/sparse`                                      | 50/500/2000 | One southeast resize mousemove                                           |
-| `parent-rerender/packed`                             | 50/500/2000 | Identical legacy parent rerender                                         |
+| `parent-rerender/packed`                             | 50/500/2000 | Identical parent rerender                                                |
 | `mount/packed`                                       | 2000        | Render, mount effects, and initial compaction                            |
 | `drag-stop/packed`                                   | 50/500      | Mouseup after one prepared drag move                                     |
 | `resize-stop/sparse`                                 | 50/500      | Mouseup after one prepared resize move                                   |

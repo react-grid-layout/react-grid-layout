@@ -1,108 +1,116 @@
 /**
- * Auto-scroll a scrollable container while the drag pointer nears its edge.
- *
- * #2232: neither v1 nor v2 ever scrolled the page/container while dragging.
- * The browser only auto-scrolls natively when the dragged element is not
- * `user-select:none`, which v2 removed in 2.1.0 for desktop — but a fixed
- * height grid whose rows overflow, or a touch drag, still needs the grid to
- * scroll an overflow:auto ancestor (or the window) as the pointer approaches
- * the edge.
- *
- * This module owns a single rAF loop per drag. createEdgeScrollController() is
- * called on the drag start, feed() on every drag move, and stop() on drag
- * stop/unmount. The loop reads the last pointer position and scrolls the
- * nearest scrollable element (the node itself or an ancestor) when the pointer
- * is within the edge threshold.
+ * Auto-scroll the nearest scrollable ancestor on each axis while a drag pointer
+ * nears its edge (#2232). One rAF loop per drag: feed() on every move, stop()
+ * on drag stop, unmount, or the cancel of the dragging touch.
  */
 
 export interface EdgeScrollController {
-  /** Call on every drag move with the pointer's viewport coords. */
   feed(clientX: number, clientY: number): void;
-  /** Stop the rAF loop. Safe to call multiple times. */
   stop(): void;
 }
 
 const EDGE_THRESHOLD = 50;
 const SCROLL_STEP = 12;
 
-function getNearestScrollable(node: HTMLElement | null): HTMLElement | null {
-  // Check the node itself first, then ancestors.
-  let el: HTMLElement | null = node;
-  while (el) {
-    const style = window.getComputedStyle(el);
-    const overflowY = style.overflowY;
-    const scrollable =
-      (overflowY === "auto" || overflowY === "scroll") &&
-      el.scrollHeight > el.clientHeight;
-    if (scrollable) return el;
-    el = el.parentElement;
+const scrolls = (overflow: string) =>
+  overflow === "auto" || overflow === "scroll";
+
+/** Ancestors, node first, whose overflow allows scrolling along each axis. */
+function scrollCandidates(node: HTMLElement | null) {
+  const x: HTMLElement[] = [];
+  const y: HTMLElement[] = [];
+  for (let el = node; el; el = el.parentElement) {
+    const { overflowX, overflowY } = window.getComputedStyle(el);
+    if (scrolls(overflowX)) x.push(el);
+    if (scrolls(overflowY)) y.push(el);
   }
-  return null;
+  return { x, y };
+}
+
+/** Scroll step along one axis: toward whichever edge the pointer is near. */
+function axisStep(
+  pointer: number,
+  start: number,
+  end: number,
+  scroll: number,
+  client: number,
+  total: number
+): number {
+  if (pointer < start + EDGE_THRESHOLD && scroll > 0) return -SCROLL_STEP;
+  if (pointer > end - EDGE_THRESHOLD && scroll + client < total)
+    return SCROLL_STEP;
+  return 0;
 }
 
 export function createEdgeScrollController(
-  node: HTMLElement | null
+  node: HTMLElement | null,
+  touchId?: number
 ): EdgeScrollController {
-  const scrollContainer: HTMLElement | null = getNearestScrollable(node);
+  const candidates = scrollCandidates(node);
+  const document = node?.ownerDocument;
   let rafId: number | null = null;
   let lastX = 0;
   let lastY = 0;
   let running = false;
 
   function step() {
-    const container = scrollContainer;
-    if (!container) return;
-
-    const rect = container.getBoundingClientRect();
-    const { clientHeight, scrollTop, scrollHeight } = container;
-    const { scrollLeft, scrollWidth, clientWidth } = container;
-
-    let dy = 0;
-    let dx = 0;
-
-    if (lastY < rect.top + EDGE_THRESHOLD && scrollTop > 0) {
-      dy = -SCROLL_STEP;
-    } else if (
-      lastY > rect.bottom - EDGE_THRESHOLD &&
-      scrollTop + clientHeight < scrollHeight
-    ) {
-      dy = SCROLL_STEP;
+    // Overflow can appear mid-drag, so look for it on every frame.
+    const x = candidates.x.find(el => el.scrollWidth > el.clientWidth);
+    const y = candidates.y.find(el => el.scrollHeight > el.clientHeight);
+    if (y) {
+      const rect = y.getBoundingClientRect();
+      const dy = axisStep(
+        lastY,
+        rect.top,
+        rect.bottom,
+        y.scrollTop,
+        y.clientHeight,
+        y.scrollHeight
+      );
+      if (dy !== 0) y.scrollTop += dy;
     }
-
-    if (lastX < rect.left + EDGE_THRESHOLD && scrollLeft > 0) {
-      dx = -SCROLL_STEP;
-    } else if (
-      lastX > rect.right - EDGE_THRESHOLD &&
-      scrollLeft + clientWidth < scrollWidth
-    ) {
-      dx = SCROLL_STEP;
+    if (x) {
+      const rect = x.getBoundingClientRect();
+      const dx = axisStep(
+        lastX,
+        rect.left,
+        rect.right,
+        x.scrollLeft,
+        x.clientWidth,
+        x.scrollWidth
+      );
+      if (dx !== 0) x.scrollLeft += dx;
     }
+    if (running) rafId = requestAnimationFrame(step);
+  }
 
-    if (dy !== 0 || dx !== 0) {
-      container.scrollTop += dy;
-      container.scrollLeft += dx;
-    }
+  // DraggableCore stops on touchend but not when the browser cancels a touch.
+  function onTouchCancel(event: TouchEvent) {
+    const cancelled = Array.from(event.changedTouches);
+    if (cancelled.some(touch => touch.identifier === touchId)) stop();
+  }
 
-    if (running) {
-      rafId = requestAnimationFrame(step);
+  function stop() {
+    running = false;
+    if (rafId !== null) cancelAnimationFrame(rafId);
+    rafId = null;
+    if (touchId !== undefined) {
+      document?.removeEventListener("touchcancel", onTouchCancel, true);
     }
   }
 
+  if (touchId !== undefined) {
+    document?.addEventListener("touchcancel", onTouchCancel, true);
+  }
+
   return {
-    feed(clientX: number, clientY: number) {
+    feed(clientX, clientY) {
       lastX = clientX;
       lastY = clientY;
-      if (!running) {
-        running = true;
-        rafId = requestAnimationFrame(step);
-      }
+      if (running || candidates.x.length + candidates.y.length === 0) return;
+      running = true;
+      rafId = requestAnimationFrame(step);
     },
-    stop() {
-      running = false;
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-    }
+    stop
   };
 }

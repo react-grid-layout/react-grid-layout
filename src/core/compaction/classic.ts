@@ -1,22 +1,16 @@
 import type { Compactor, Layout, LayoutItem } from "../types.js";
 import { normalizeLayoutGeometry } from "../geometry/normalize.js";
-import type { Axis } from "../geometry/axis.js";
+import { HORIZONTAL, type Axis } from "../geometry/axis.js";
 import { collides, getFirstCollision } from "../collision.js";
 import { advanceRows, bottom, cloneLayoutItem, getStatics } from "../layout.js";
-import { PendingIndex, PlacedIndex, indexable } from "./cellIndex.js";
+import { LaneIndex, indexable } from "./cellIndex.js";
 
 interface CollisionContext {
   readonly layout: Layout;
   readonly firstIndices: ReadonlyMap<string, number>;
   readonly hasStatics: boolean;
-  /** Set for integer layouts; narrows the scan that has no y-based break. */
-  readonly pending?: PendingIndex;
-  /**
-   * Set for integer layouts: pushes of not-yet-placed items so far. Each push
-   * moves an item strictly forward, so an unchanged count means unchanged
-   * coordinates, and wrapOverflow can skip its O(n) snapshot.
-   */
-  readonly pushes?: { count: number };
+  /** Set for integer layouts with statics, whose scans have no early break. */
+  readonly pending?: LaneIndex;
 }
 
 function firstPositions<Key>(
@@ -35,13 +29,11 @@ function firstPositions<Key>(
 
 function collisionContext(
   layout: Layout,
-  hasStatics?: boolean
+  hasStatics = getStatics(layout).length > 0,
+  pending?: LaneIndex
 ): CollisionContext {
-  return {
-    layout,
-    firstIndices: firstPositions(layout, item => item.i),
-    hasStatics: hasStatics ?? getStatics(layout).length > 0
-  };
+  const firstIndices = firstPositions(layout, item => item.i);
+  return { layout, firstIndices, hasStatics, pending };
 }
 
 export function resolveClassicCollision(
@@ -52,15 +44,11 @@ export function resolveClassicCollision(
   hasStatics?: boolean
 ): void {
   const context = collisionContext(layout, hasStatics);
-  resolveCollision(
-    context,
-    item,
-    moveToCoord,
-    axis,
-    context.firstIndices.get(item.i) ?? -1
-  );
+  const index = context.firstIndices.get(item.i) ?? -1;
+  resolveCollision(context, item, moveToCoord, axis, index);
 }
 
+/** Push the later items that collide one step ahead, then place `item`. */
 function resolveCollision(
   context: CollisionContext,
   item: LayoutItem,
@@ -68,58 +56,37 @@ function resolveCollision(
   axis: Axis,
   itemIndex: number
 ): void {
-  const from = item[axis.pos];
+  const { layout } = context;
+  const pending = context.pending; // does not track the clone being compacted
+  const tracked = pending !== undefined && layout[itemIndex] === item;
+  if (tracked) pending.remove(itemIndex);
   item[axis.pos] += 1;
 
-  if (context.pending) {
-    // No break applies with statics, so the plain scan visits every later
-    // item. Only items overlapping this one now can collide (see
-    // PendingIndex); visit them in index order, at their current positions.
-    const candidates = context.pending.candidates(item, itemIndex);
-    for (let k = 0; k < candidates.length; k++) {
-      const otherItem = context.layout[candidates[k]!]!;
-      if (collides(item, otherItem)) {
-        if (context.pushes) context.pushes.count++;
-        resolveCollision(
-          context,
-          otherItem,
-          moveToCoord + item[axis.size],
-          axis,
-          context.firstIndices.get(otherItem.i) ?? -1
-        );
-      }
-    }
-    item[axis.pos] = moveToCoord;
-    context.pending.moved(item, from);
-    return;
-  }
-
-  for (let i = itemIndex + 1; i < context.layout.length; i++) {
-    const otherItem = context.layout[i];
-    if (otherItem === undefined) continue;
-    if (otherItem.static) continue;
+  const indexed = pending?.collisionsAfter(item, itemIndex);
+  const count = indexed ? indexed.length : layout.length - itemIndex - 1;
+  for (let k = 0; k < count; k++) {
+    const other = layout[indexed ? indexed[k]! : itemIndex + 1 + k];
+    if (other === undefined || other.static) continue;
     // Both axes keep the y-based break because it affects classic output.
-    if (!context.hasStatics && otherItem.y > item.y + item.h) break;
-
-    if (collides(item, otherItem)) {
-      if (context.pushes) context.pushes.count++;
-      resolveCollision(
-        context,
-        otherItem,
-        moveToCoord + item[axis.size],
-        axis,
-        context.firstIndices.get(otherItem.i) ?? -1
-      );
-    }
+    if (!indexed && !context.hasStatics && other.y > item.y + item.h) break;
+    if (!collides(item, other)) continue;
+    resolveCollision(
+      context,
+      other,
+      moveToCoord + item[axis.size],
+      axis,
+      context.firstIndices.get(other.i) ?? -1
+    );
   }
 
   item[axis.pos] = moveToCoord;
+  if (tracked) pending.add(itemIndex);
 }
 
 function firstCollision(
   compareWith: Layout,
   item: LayoutItem,
-  placed: PlacedIndex | undefined
+  placed: LaneIndex | undefined
 ): LayoutItem | undefined {
   return placed
     ? placed.firstCollision(item)
@@ -130,19 +97,20 @@ function moveTowardOrigin(
   compareWith: Layout,
   item: LayoutItem,
   axis: Axis,
-  placed?: PlacedIndex
+  placed?: LaneIndex
 ): void {
   const start = item[axis.pos];
   if (!(start > 0) || firstCollision(compareWith, item, placed)) return;
-  const reach = (other: LayoutItem, steps: number) =>
-    reachSteps(item, other, axis, start, steps);
+  if (placed) {
+    item[axis.pos] = placed.stopPosition(item);
+    return;
+  }
   let steps = Math.ceil(start);
-  if (placed) steps = placed.firstReachable(item, axis, start, reach);
-  else
-    for (let i = 0; i < compareWith.length; i++) {
-      const other = compareWith[i];
-      if (other !== undefined) steps = reach(other, steps);
-    }
+  for (let i = 0; i < compareWith.length; i++) {
+    const other = compareWith[i];
+    if (other !== undefined)
+      steps = reachSteps(item, other, axis, start, steps);
+  }
   item[axis.pos] = start - steps;
 }
 
@@ -160,8 +128,8 @@ function reachSteps(
   if (item[axis.cross] >= other[axis.cross] + other[axis.crossSize])
     return steps;
 
-  // The old loop samples start, start - 1, ... . A fractional blocker
-  // between samples must not stop an item that would step over it.
+  // Positions are sampled at start, start - 1, ... A fractional blocker between
+  // samples must not stop an item that would step over it.
   const distance = Math.max(
     1,
     Math.floor(start - (other[axis.pos] + other[axis.size])) + 1
@@ -173,128 +141,80 @@ function reachSteps(
   return distance;
 }
 
-/** Rows a jump must skip to reset the backoff. A check costs an O(n)
- * snapshot plus two O(n) event scans, so a shorter jump does not pay for it. */
-const WORTHWHILE_JUMP = 8;
-
-interface WrapState {
-  /**
-   * Coordinates at the last wrap, kept only when this wrap may jump. With a
-   * push counter, `pushes` replaces the coordinate snapshot.
-   */
-  previous?: { x: number; y: number; coordinates?: number[]; pushes?: number };
-  /** Wraps left before the next snapshot. */
-  wait: number;
-  /** Doubles after each check without a worthwhile jump, so dense layouts
-   * stop taking an O(n) snapshot on every wrap. A worthwhile jump resets it. */
-  backoff: number;
+/** The first y++ sample at or below the bottom of `blocker`. */
+function rowPast(y: number, blocker: LayoutItem): number {
+  const end = blocker.y + blocker.h;
+  let steps = Math.max(1, Math.ceil(end - y));
+  // ceil subtracts in floating point and can land a sample late (2.7 - 1.7 > 1).
+  while (steps > 1 && steps - 1 < steps && advanceRows(y, steps - 1) >= end)
+    steps--;
+  const next = advanceRows(y, steps);
+  return next > y ? next : end;
 }
 
-/** How a sample row relates vertically to another item, as collides() sees it. */
-function verticalRelation(y: number, h: number, other: LayoutItem): number {
-  const end = y + h;
-  const top = end < other.y ? 0 : end === other.y ? 1 : 2;
-  return top * 2 + (y >= other.y + other.h ? 1 : 0);
-}
-
-/** First y++ sample where the set of vertically intersecting items changes. */
-function nextCollisionRow(
-  compareWith: Layout,
-  item: LayoutItem,
-  y: number
-): number {
-  let steps = Infinity;
-  for (let index = 0; index < compareWith.length; index++) {
-    const other = compareWith[index]!;
-    if (other === undefined || other.i === item.i) continue;
-    const enter = Math.floor(other.y - item.h - y) + 1;
-    const touch = Math.ceil(other.y - item.h - y);
-    const leave = Math.ceil(other.y + other.h - y);
-    let candidate = Infinity;
-    if (enter > 0) candidate = Math.min(candidate, enter);
-    if (touch > 0) candidate = Math.min(candidate, touch);
-    if (leave > 0) candidate = Math.min(candidate, leave);
-    if (!Number.isFinite(candidate)) continue;
-    // The closed forms subtract in floating point, so with fractional rows
-    // they can land one sample late (2.7 - 1.7 > 1). Overshooting skips a
-    // change, so step back while the previous sample already differs.
-    const base = verticalRelation(y, item.h, other);
-    while (
-      candidate > 1 &&
-      verticalRelation(advanceRows(y, candidate - 1), item.h, other) !== base
-    ) {
-      candidate--;
-    }
-    steps = Math.min(steps, candidate);
+/**
+ * The first row from `item.y` down where resolveCollision, probing one column
+ * past a wrapped item, could push a later item. May answer early, never late.
+ */
+function pushRow(context: CollisionContext, item: LayoutItem): number {
+  const { layout, hasStatics } = context;
+  const left = item.x + 1;
+  const right = left + item.w;
+  let stop = Infinity;
+  // Without statics the scan breaks at the first item below the probe, so later
+  // items are out of reach until the probe gets down to it.
+  let barrier = -Infinity;
+  let i = (context.firstIndices.get(item.i) ?? -1) + 1;
+  for (; i < layout.length; i++) {
+    const other = layout[i];
+    if (other === undefined || other.static) continue;
+    const from = Math.max(other.y, barrier) - item.h;
+    if (!hasStatics) barrier = Math.max(barrier, other.y);
+    if (other.i === item.i || other.x >= right || other.x + other.w <= left)
+      continue;
+    if (other.y + other.h > Math.max(from, item.y)) stop = Math.min(stop, from);
   }
-  return Number.isFinite(steps) ? advanceRows(y, steps) : Infinity;
+  if (stop === Infinity) return stop;
+  if (!(stop > item.y)) return item.y;
+  return advanceRows(item.y, Math.max(0, Math.floor(stop - item.y) - 1));
 }
 
+/** Move an item that overflows the grid to the right end of the next row. */
 function wrapOverflow(
   compareWith: Layout,
   item: LayoutItem,
-  fullLayout: Layout,
-  axis: Axis,
   cols: number,
-  state?: WrapState,
-  placed?: PlacedIndex,
-  pushes?: { count: number }
-): WrapState | undefined {
-  if (axis.pos !== "x" || !(item.x + item.w > cols)) return state;
-
+  context: CollisionContext,
+  placed: LaneIndex | undefined
+): void {
+  if (!(item.x + item.w > cols)) return;
   item.x = cols - item.w;
+  const prevY = item.y;
   item.y++;
-  moveTowardOrigin(compareWith, item, axis, placed);
 
-  state ??= { wait: 0, backoff: 0 };
-  const previous = state.previous;
-  state.previous = undefined;
-  // Skipping a jump only replays the wraps it would have skipped, so output
-  // is unchanged. Each skipped run is at most as long as the wraps before it.
-  if (state.wait > 0) {
-    state.wait--;
-    return state;
-  }
-
-  // A repeated wrap with identical collision inputs and recursive side effects
-  // will repeat until a vertical intersection changes. Jump to that sample.
-  const coordinates: number[] | undefined = pushes ? undefined : [];
-  let unchanged =
-    previous?.x === item.x &&
-    (pushes === undefined || previous.pushes === pushes.count);
-  for (let index = 0; coordinates && index < fullLayout.length; index++) {
-    const other = fullLayout[index]!;
-    if (other === undefined) continue;
-    const y = other === item ? 0 : other.y;
-    coordinates[index * 2] = other.x;
-    coordinates[index * 2 + 1] = y;
-    if (
-      previous?.coordinates?.[index * 2] !== other.x ||
-      previous?.coordinates?.[index * 2 + 1] !== y
-    )
-      unchanged = false;
-  }
-  let jumped = false;
-  if (unchanged && previous) {
-    const next = Math.min(
-      nextCollisionRow(compareWith, item, previous.y),
-      nextCollisionRow(fullLayout, item, previous.y)
-    );
-    if (Number.isFinite(next) && next > item.y) {
-      jumped = next - item.y >= WORTHWHILE_JUMP;
+  // A row where the item still collides, and can push nothing, would only wrap
+  // again: jump past the blocker. Without this, work grows with row distance.
+  let blocker = firstCollision(compareWith, item, placed);
+  if (blocker !== undefined) {
+    const rawStop = pushRow(context, item);
+    // Above 2^53, y++ cannot advance by 1, so stopping short of rowPast stalls.
+    const stop = rawStop + 1 > rawStop ? rawStop : Infinity;
+    while (
+      blocker !== undefined &&
+      item.y < stop &&
+      blocker.x + blocker.w + item.w > cols
+    ) {
+      const next = Math.min(stop, rowPast(item.y, blocker));
+      if (!(next > item.y)) break;
       item.y = next;
-      item.x = cols - item.w;
-      moveTowardOrigin(compareWith, item, axis, placed);
+      blocker = firstCollision(compareWith, item, placed);
     }
   }
-  if (previous && !jumped) {
-    state.backoff = state.backoff * 2 + 1;
-    state.wait = state.backoff;
-    return state;
+  if (item.y === prevY && blocker !== undefined) {
+    const past = rowPast(item.y, blocker);
+    if (past > item.y) item.y = past;
   }
-  if (jumped) state.backoff = 0;
-  state.previous = { x: item.x, y: item.y, coordinates, pushes: pushes?.count };
-  return state;
+  moveTowardOrigin(compareWith, item, HORIZONTAL, placed);
 }
 
 export function compactItem(
@@ -305,7 +225,7 @@ export function compactItem(
   cols: number,
   maxY: number,
   context?: CollisionContext,
-  placed?: PlacedIndex
+  placed?: LaneIndex
 ): LayoutItem {
   item.x = Math.max(item.x, 0);
   item.y = Math.max(item.y, 0);
@@ -313,7 +233,6 @@ export function compactItem(
 
   moveTowardOrigin(compareWith, item, axis, placed);
 
-  let wrap: WrapState | undefined;
   let collision: LayoutItem | undefined;
   while (
     (collision = firstCollision(compareWith, item, placed)) !== undefined
@@ -326,16 +245,8 @@ export function compactItem(
       axis,
       context.firstIndices.get(item.i) ?? -1
     );
-    wrap = wrapOverflow(
-      compareWith,
-      item,
-      fullLayout,
-      axis,
-      cols,
-      wrap,
-      placed,
-      context.pushes
-    );
+    if (axis.pos === "x")
+      wrapOverflow(compareWith, item, cols, context, placed);
   }
 
   item[axis.pos] = Math.max(item[axis.pos], 0);
@@ -350,33 +261,32 @@ export function classicCompactor(axis: Axis): Compactor {
     compact(layout: Layout, cols: number): Layout {
       layout = normalizeLayoutGeometry(layout);
       const compareWith = getStatics(layout);
+      const hasStatics = compareWith.length > 0;
       let maxY = axis.pos === "y" ? bottom(compareWith) : 0;
       const sorted = [...layout].sort(axis.compare);
       const originalIndices = firstPositions(layout, item => item);
-      const indexed = indexable(sorted, cols);
-      const placed =
-        indexed && PlacedIndex.worthwhile(sorted)
-          ? new PlacedIndex(compareWith)
+      const indexed =
+        indexable(sorted, cols) && LaneIndex.worthwhile(sorted, axis);
+      const placed = indexed
+        ? new LaneIndex(compareWith, axis, sorted.length)
+        : undefined;
+      const pending =
+        indexed && hasStatics
+          ? new LaneIndex(sorted, axis, sorted.length)
           : undefined;
-      const context: CollisionContext = {
-        ...collisionContext(sorted, compareWith.length > 0),
-        pending:
-          indexed &&
-          compareWith.length > 0 &&
-          PendingIndex.worthwhile(sorted, axis)
-            ? new PendingIndex(sorted, axis)
-            : undefined,
-        pushes: indexed ? { count: 0 } : undefined
-      };
+      for (let i = 0; i < compareWith.length; i++) placed?.add(i);
+      for (let i = 0; pending && i < sorted.length; i++)
+        if (!sorted[i]!.static) pending.add(i);
+      const context = collisionContext(sorted, hasStatics, pending);
       const out: LayoutItem[] = new Array(layout.length);
 
       for (let i = 0; i < sorted.length; i++) {
         const sortedItem = sorted[i];
         if (sortedItem === undefined) continue;
 
-        let item = cloneLayoutItem(sortedItem);
+        const item = cloneLayoutItem(sortedItem);
         if (!item.static) {
-          item = compactItem(
+          compactItem(
             compareWith,
             item,
             sorted,
@@ -388,12 +298,11 @@ export function classicCompactor(axis: Axis): Compactor {
           );
           if (axis.pos === "y") maxY = Math.max(maxY, item.y + item.h);
           compareWith.push(item);
-          placed?.push(item);
+          placed?.add(compareWith.length - 1);
         }
 
         // Repeated references keep the first output slot, matching indexOf.
-        const originalIndex = originalIndices.get(sortedItem) ?? -1;
-        out[originalIndex] = item;
+        out[originalIndices.get(sortedItem) ?? -1] = item;
         item.moved = false;
       }
 

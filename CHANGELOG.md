@@ -1,5 +1,34 @@
 # Changelog
 
+## 3.0.0 (Dec 15, 2026)
+
+Cuts `src/` by 43% (11,797 -> 6,674 lines), drops legacy wrappers and third-party runtime dependencies (`clsx`, runtime `fast-equals`), eliminates React renders on sub-cell drags, and cuts wrap-heavy horizontal compaction collision checks by 102x. ([#2377](https://github.com/react-grid-layout/react-grid-layout/pull/2377))
+
+### Breaking Changes
+
+- **Removed `react-grid-layout/legacy` (`src/legacy/`)**: Migrate to `GridLayout` / `Responsive` with v2/v3 config props (`gridConfig`, `dragConfig`, `resizeConfig`, `dropConfig`, `compactor`, `positionStrategy`).
+- **Removed `WidthProvider` HOC**: Use the `useContainerWidth` hook instead.
+- **Removed `GridItem` public export** and runtime `deprecations.ts` warnings.
+- **Removed runtime `clsx` and `fast-equals` dependencies**; bumped `react-draggable` and `react-resizable` dependencies to `^5.0.0`.
+
+### Performance
+
+- **Zero-render sub-cell drags**: `GridItem` paints drag/resize coordinates directly onto the DOM node and reconciles back to React on stop; `GridLayout` gates sub-cell repeats on a layout fixpoint (`samePositions`), dropping 2,000-item sub-cell drag renders from `10/10/10` to `0/0/0`.
+- **O(1) item lookup**: Replaced per-item `getLayoutItem()` linear scans with a memoized `Map<string, LayoutItem>` (`20,010,020 -> 0` loop iterations on 2,000-item drags, `2,001,000 -> 0` on parent re-renders).
+- **Spatial compaction & copy-on-write drag**: `LaneIndex` (for layouts of 32+ items, with plain scan below 32 items), blocker-jumping `wrapOverflow` (102x fewer collides on wrap-heavy horizontal compaction), and copy-on-write `moveWithoutMutation`. (supersedes [#2353](https://github.com/react-grid-layout/react-grid-layout/pull/2353), [#2365](https://github.com/react-grid-layout/react-grid-layout/pull/2365))
+
+### New Features & Bug Fixes
+
+- **placeholderProps**: Support `data-*` and `aria-*` attributes on the drag and resize placeholder (filtered at runtime). (supersedes [#2368](https://github.com/react-grid-layout/react-grid-layout/pull/2368), closes [#2366](https://github.com/react-grid-layout/react-grid-layout/issues/2366))
+- **Touch drag & external drop**: Follow the active finger across drag threshold, scaled positioning, and edge auto-scroll; stop auto-scroll on document `touchcancel`; read `Touch` prototype getters explicitly in `placeAt`. (supersedes [#2375](https://github.com/react-grid-layout/react-grid-layout/pull/2375), closes [#2374](https://github.com/react-grid-layout/react-grid-layout/issues/2374))
+- **Drag threshold**: Preserve sub-threshold pointer movement and keep pressed item size until threshold is crossed. (supersedes [#2363](https://github.com/react-grid-layout/react-grid-layout/pull/2363), [#2369](https://github.com/react-grid-layout/react-grid-layout/pull/2369), closes [#2354](https://github.com/react-grid-layout/react-grid-layout/issues/2354))
+- **Parent borders**: Exclude offset parent borders (`clientLeft`/`clientTop`) from drag start coordinates. (supersedes [#2356](https://github.com/react-grid-layout/react-grid-layout/pull/2356))
+- **Edge auto-scroll**: Support horizontally scrollable containers independently per axis. (supersedes [#2361](https://github.com/react-grid-layout/react-grid-layout/pull/2361))
+- **useResponsiveLayout**: Recalculate breakpoint/cols and reflow cached layouts when `breakpoints` or `cols` props change. (supersedes [#2360](https://github.com/react-grid-layout/react-grid-layout/pull/2360))
+- **useContainerWidth**: Measure content width on `box-sizing: border-box` containers (requiring `px` computed widths). (supersedes [#2359](https://github.com/react-grid-layout/react-grid-layout/pull/2359))
+- **Scaled external drops**: Unscale pointer offsets before resolving grid cell and placeholder coordinates. (supersedes [#2358](https://github.com/react-grid-layout/react-grid-layout/pull/2358))
+- **Responsive padding**: Preserve `null` entries in per-breakpoint `containerPadding` maps so they fall back to `margin`.
+
 ## 2.4.0 (Dec 1, 2026)
 
 No breaking changes. If you save layouts, read the first item under Bug Fixes: an item saved outside the current `cols` now moves inside the grid when it loads, and `onLayoutChange` reports it.

@@ -6,7 +6,7 @@ test.afterEach(async ({ page }, info) => {
   await artifacts(page, info);
 });
 for (const format of ["import", "require"]) {
-  for (const variant of ["none", "legacy"]) {
+  for (const variant of ["none", "vertical"]) {
     test(`${format} exports: ${variant} renders, drags and resizes`, async ({
       page
     }, info) => {

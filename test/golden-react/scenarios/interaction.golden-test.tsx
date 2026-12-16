@@ -32,10 +32,27 @@ function finish(name: string, fixture: GridFixture, knownBug?: string) {
 }
 
 describe("native drag lifecycle", () => {
+  it.each(["transform", "scaled"])(
+    "observes the drag threshold for touch: %s",
+    strategy => {
+      const f = mountGrid({
+        variant: {
+          name: strategy,
+          compact: null,
+          strategy: strategy as "transform" | "scaled"
+        }
+      });
+      const pointer = createPointer({ kind: "touch", step: f.step });
+      pointer.down(f.item("a"), { x: 20, y: 20 });
+      pointer.move({ x: 21, y: 20 });
+      pointer.move({ x: 70, y: 30 });
+      pointer.up();
+      finish("touch-threshold", f);
+    }
+  );
+
   it.each(
-    variants.filter(
-      v => !["prevent", "overlap", "bounded", "legacy-scaled"].includes(v.name)
-    )
+    variants.filter(v => !["prevent", "overlap", "bounded"].includes(v.name))
   )("pins all four directions: $name", variant => {
     const f = mountGrid({ variant });
     for (const moves of directionMoves) drag(f, "a", logicalPixels(moves));
@@ -50,8 +67,7 @@ describe("native drag lifecycle", () => {
         "wrap",
         "prevent",
         "overlap",
-        "strict",
-        "legacy"
+        "strict"
       ].includes(v.name)
     )
   )("pins a pushed chain: $name", variant => {
@@ -77,9 +93,7 @@ describe("native drag lifecycle", () => {
   });
 
   it.each(
-    variants.filter(v =>
-      ["vertical", "none", "legacy", "strict"].includes(v.name)
-    )
+    variants.filter(v => ["vertical", "none", "strict"].includes(v.name))
   )("pins net-zero notifications: $name", variant => {
     const f = mountGrid({ variant });
     drag(f, "a", logicalPixels(netZeroMoves));
@@ -116,7 +130,7 @@ describe("native drag lifecycle", () => {
   });
 
   it.each([false, true])(
-    "pins click, below-threshold motion and discarded deltas, strict=%s",
+    "pins click, below-threshold motion and accumulated deltas, strict=%s",
     strict => {
       const f = mountGrid({
         variant: { name: strict ? "strict" : "normal", compact: null, strict }
@@ -131,7 +145,7 @@ describe("native drag lifecycle", () => {
       finish(
         "drag-threshold",
         f,
-        "threshold-deltas: pending drag adds dragging class and discards sub-threshold deltas"
+        "threshold-dragging-class: pending drag adds dragging class before the threshold"
       );
     }
   );
@@ -141,25 +155,12 @@ describe("fixed live pixel preview (#2304)", () => {
   const liveVariants = [
     { name: "transform", compact: null as null },
     { name: "absolute", compact: null as null, strategy: "absolute" as const },
-    { name: "scaled", compact: null as null, strategy: "scaled" as const },
-    { name: "legacy", compact: null as null, api: "legacy" as const },
-    {
-      name: "legacy-absolute",
-      compact: null as null,
-      api: "legacy" as const,
-      strategy: "absolute" as const
-    },
-    {
-      name: "legacy-scaled",
-      compact: null as null,
-      api: "legacy" as const,
-      strategy: "scaled" as const
-    }
+    { name: "scaled", compact: null as null, strategy: "scaled" as const }
   ];
   it.each(liveVariants)("follows sub-cell drag and resize: $name", variant => {
     const f = mountGrid({
       variant,
-      props: variant.api === "legacy" ? {} : { dragConfig: { threshold: 0 } },
+      props: { dragConfig: { threshold: 0 } },
       layout: liveLayout
     });
     f.pointer.down(f.item("a"), { x: 0, y: 0 });
@@ -224,7 +225,7 @@ describe("real resize handles", () => {
     });
   }
 
-  it.each(["none", "prevent", "overlap", "bounded", "legacy"])(
+  it.each(["none", "prevent", "overlap", "bounded"])(
     "pins min/max and bounded size: %s",
     name => {
       const variant = variants.find(v => v.name === name)!;
@@ -255,9 +256,9 @@ describe("real resize handles", () => {
     }
   );
 
-  it("pins legacy bounded resize measuring the handle's parent item", () => {
+  it("pins bounded resize measuring the handle's parent item", () => {
     const f = mountGrid({
-      variant: { name: "legacy", api: "legacy", compact: null, bounded: true },
+      variant: { name: "bounded", compact: null, bounded: true },
       layout: [{ i: "a", x: 0, y: 3, w: 2, h: 2 }]
     });
     const handle = resizeHandle(f.container, "a", "se");
@@ -265,11 +266,7 @@ describe("real resize handles", () => {
     f.pointer.down(handle, { x: rect.left, y: rect.top });
     f.pointer.move({ x: rect.left + 110, y: rect.top + 110 });
     f.pointer.up();
-    finish(
-      "legacy-bounded-resize-item-measurement",
-      f,
-      "legacy-bounded-resize: resize constraints measure the item height via the handle offsetParent"
-    );
+    finish("bounded-resize-item-measurement", f);
   });
 });
 
@@ -304,16 +301,13 @@ describe("external drop pipeline", () => {
     }
   );
 
-  it.each(["vertical", "scaled", "absolute", "legacy", "strict"])(
+  it.each(["vertical", "scaled", "absolute", "strict"])(
     "pins desktop hover and commit: %s",
     name => {
       const variant = variants.find(v => v.name === name)!;
       const f = mountGrid({
         variant,
-        props:
-          variant.api === "legacy"
-            ? { isDroppable: true }
-            : { dropConfig: { enabled: true } },
+        props: { dropConfig: { enabled: true } },
         handlers: {
           onDropDragOver: () => desktopDropOverride
         }
@@ -395,49 +389,22 @@ describe("external drop pipeline", () => {
 });
 
 describe("bounded probes of known bugs", () => {
-  it("pins touchcancel leaving the internal drag active", () => {
+  it("ends the internal drag on touchcancel", () => {
     const f = mountGrid({ variant: { name: "touch", compact: null } });
     const pointer = createPointer({ kind: "touch", step: f.step });
     pointer.down(f.item("a"), { x: 20, y: 20 });
     pointer.move({ x: 130, y: 20 });
     pointer.cancel();
     expect(f.item("a").classList.contains("react-draggable-dragging")).toBe(
-      true
+      false
     );
     expect(
       f.recorder.trace
         .flatMap(frame => frame.callbacks)
         .filter(cb => cb.name === "onDragStop")
-    ).toHaveLength(0);
-    finish(
-      "internal-touch-cancel",
-      f,
-      "touch-cancel-no-stop: react-draggable ignores touchcancel, leaving the item dragging until unmount"
-    );
+    ).toHaveLength(1);
+    finish("internal-touch-cancel", f);
   });
-
-  it.each(["transform", "scaled"])(
-    "pins touch threshold and NaN position: %s",
-    strategy => {
-      const f = mountGrid({
-        variant: {
-          name: strategy,
-          compact: null,
-          strategy: strategy as "transform" | "scaled"
-        }
-      });
-      const pointer = createPointer({ kind: "touch", step: f.step });
-      pointer.down(f.item("a"), { x: 20, y: 20 });
-      pointer.move({ x: 21, y: 20 });
-      pointer.move({ x: 70, y: 30 });
-      pointer.up();
-      finish(
-        "touch-threshold-nan",
-        f,
-        "touch-mouse-coordinates: TouchEvent clientX/Y are undefined, skipping threshold and producing NaN with scaled strategy"
-      );
-    }
-  );
 
   it("stops the edge-scroll rAF loop when an item unmounts during drag", () => {
     const pending = new Map<number, FrameRequestCallback>();

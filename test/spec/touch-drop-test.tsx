@@ -25,6 +25,17 @@ interface MockTouch {
   clientY: number;
 }
 
+/** Mirror browser Touch: clientX/clientY/identifier live on the prototype. */
+function makeTouch(t: MockTouch): MockTouch {
+  const proto = {};
+  Object.defineProperties(proto, {
+    identifier: { get: () => t.identifier },
+    clientX: { get: () => t.clientX },
+    clientY: { get: () => t.clientY }
+  });
+  return Object.create(proto);
+}
+
 /**
  * Dispatch a synthetic touch event on `target` (defaults to document),
  * wrapped in act() so the adapter's state updates flush before we assert.
@@ -40,8 +51,11 @@ function dispatchTouch(
   const e = new Event(type, { bubbles: true, cancelable: true }) as Event &
     Partial<TouchEvent>;
   Object.defineProperties(e, {
-    touches: { value: touches, configurable: true },
-    changedTouches: { value: changedTouches, configurable: true },
+    touches: { value: touches.map(makeTouch), configurable: true },
+    changedTouches: {
+      value: changedTouches.map(makeTouch),
+      configurable: true
+    },
     target: { value: extra.target ?? target, configurable: true }
   });
   act(() => {

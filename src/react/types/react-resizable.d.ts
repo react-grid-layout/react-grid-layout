@@ -1,7 +1,3 @@
-/**
- * Type declarations for react-resizable
- */
-
 declare module "react-resizable" {
   import * as React from "react";
 
@@ -10,13 +6,9 @@ declare module "react-resizable" {
     size: { width: number; height: number };
     handle: string;
   }
+  type Handler = (e: React.SyntheticEvent, data: ResizeCallbackData) => void;
 
-  export type ResizeCallback = (
-    e: React.SyntheticEvent,
-    data: ResizeCallbackData
-  ) => void;
-
-  export interface ResizableProps {
+  export class Resizable extends React.Component<{
     children: React.ReactElement;
     width: number;
     height: number;
@@ -24,23 +16,13 @@ declare module "react-resizable" {
     draggableOpts?: { disabled?: boolean; enableUserSelectHack?: boolean };
     minConstraints?: [number, number];
     maxConstraints?: [number, number];
-    onResizeStart?: ResizeCallback;
-    onResize?: ResizeCallback;
-    onResizeStop?: ResizeCallback;
+    onResizeStart?: Handler;
+    onResize?: Handler;
+    onResizeStop?: Handler;
     transformScale?: number;
     resizeHandles?: string[];
     handle?:
       | React.ReactElement
       | ((axis: string, ref: React.Ref<HTMLElement>) => React.ReactElement);
-    axis?: "x" | "y" | "both";
-    lockAspectRatio?: boolean;
-  }
-
-  export class Resizable extends React.Component<ResizableProps> {}
-
-  export interface ResizableBoxProps extends ResizableProps {
-    style?: React.CSSProperties;
-  }
-
-  export class ResizableBox extends React.Component<ResizableBoxProps> {}
+  }> {}
 }
