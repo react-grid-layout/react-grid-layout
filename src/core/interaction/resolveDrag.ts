@@ -1,6 +1,100 @@
-import type { CompactType, Layout, LayoutItem } from "../types.js";
-import { cloneLayout } from "../layout.js";
+import type { Compactor, CompactType, Layout, LayoutItem } from "../types.js";
+import { cloneLayout, cloneLayoutItem } from "../layout.js";
 import { DragCollisionIndex } from "./dragCollisionIndex.js";
+
+export interface HorizontalDragBase {
+  readonly oldLayout: Layout;
+  readonly oldItem: LayoutItem;
+  readonly index: number;
+  readonly cols: number;
+  readonly compactor: Compactor;
+  readonly restCompacted: Layout;
+  /** Layouts produced by this drag; any external edit disengages the base. */
+  readonly owned: WeakSet<Layout>;
+}
+
+/**
+ * Snapshot a horizontal-compaction layout before a drag starts (#2156).
+ *
+ * Horizontal compaction wraps overflowing items to a lower row and never pulls
+ * them back up, so mutating the layout incrementally across hovered cells leaves
+ * displaced tiles stranded on later rows even when the dragged item returns to
+ * its start position. Resolving each frame from the compacted drag-start base
+ * keeps hover previews reversible.
+ */
+export function createHorizontalDragBase(
+  layout: Layout,
+  item: LayoutItem,
+  compactor: Compactor,
+  cols: number,
+  preventCollision: boolean
+): HorizontalDragBase | null {
+  if (
+    compactor.type !== "horizontal" ||
+    compactor.allowOverlap ||
+    preventCollision ||
+    compactor.preventCollision ||
+    (item.static && item.isDraggable !== true)
+  ) {
+    return null;
+  }
+  const index = layout.indexOf(item);
+  if (index === -1) return null;
+  const rest = layout.filter((_, n) => n !== index);
+  return {
+    oldLayout: layout,
+    oldItem: cloneLayoutItem(item),
+    index,
+    cols,
+    compactor,
+    restCompacted: compactor.compact(cloneLayout(rest), cols),
+    owned: new WeakSet([layout])
+  };
+}
+
+/** Resolve one horizontal drag step against a drag-start snapshot. */
+export function resolveHorizontalDrag(
+  base: HorizontalDragBase,
+  x: number,
+  y: number,
+  compactor: Compactor,
+  cols: number
+): { newLayout: Layout; compacted: Layout; moved: LayoutItem } {
+  if (x === base.oldItem.x && y === base.oldItem.y) {
+    const original = base.oldLayout[base.index] ?? base.oldItem;
+    return {
+      newLayout: base.oldLayout,
+      compacted: base.oldLayout,
+      moved: original
+    };
+  }
+  const placed: LayoutItem = {
+    ...base.oldItem,
+    x: Math.max(cols, x) + 100,
+    y
+  };
+  const working = [
+    ...base.restCompacted.slice(0, base.index),
+    placed,
+    ...base.restCompacted.slice(base.index)
+  ];
+  const newLayout = moveWithoutMutation(
+    compactor.type,
+    working,
+    placed,
+    x,
+    y,
+    true,
+    false,
+    false
+  );
+  // Clone before compacting: classicCompactor mutates later items in place
+  // during resolveCollision, which would otherwise corrupt base.restCompacted.
+  const compacted = compactor.compact(cloneLayout(newLayout), cols);
+  base.owned.add(compacted);
+  const moved = newLayout[base.index] ?? placed;
+  return { newLayout, compacted, moved };
+}
 
 function shallowEqual(a: LayoutItem, b: LayoutItem): boolean {
   const keys = Object.keys(a) as (keyof LayoutItem)[];
@@ -225,16 +319,6 @@ export class DragResolver {
           itemToMove,
           compactH ? fakeItem.x : undefined,
           compactV ? fakeItem.y : undefined,
-          false,
-          preventCollision
-        );
-      }
-      if (compactV && first.y + first.h > collidesWith.y) {
-        return this.step(
-          layout,
-          itemToMove,
-          undefined,
-          itemToMove.y + 1,
           false,
           preventCollision
         );
