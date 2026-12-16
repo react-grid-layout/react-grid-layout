@@ -59,7 +59,9 @@ export function deepEqual(a: unknown, b: unknown): boolean {
 /** First item per id, so lookups agree with getLayoutItem on duplicate ids. */
 export function indexById(layout: Layout): Map<string, LayoutItem> {
   const map = new Map<string, LayoutItem>();
-  for (const item of layout) if (!map.has(item.i)) map.set(item.i, item);
+  for (const item of layout) {
+    if (item !== undefined && !map.has(item.i)) map.set(item.i, item);
+  }
   return map;
 }
 

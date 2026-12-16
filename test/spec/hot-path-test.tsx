@@ -1,4 +1,4 @@
-import React from "react";
+import React, { Profiler } from "react";
 import { render } from "@testing-library/react";
 import GridLayout from "../../src/react/components/GridLayout";
 import {
@@ -21,7 +21,7 @@ const layout: Layout = Array.from({ length: 24 }, (_, n) => ({
 }));
 
 function setup() {
-  const renders: Record<string, number> = {};
+  let commits = 0;
   const compactions = { count: 0 };
   const compactor: Compactor = {
     ...verticalCompactor,
@@ -33,31 +33,33 @@ function setup() {
   const onDrag = jest.fn();
   const onResize = jest.fn();
   const onLayoutChange = jest.fn();
-  const children = layout.map(l => (
-    <div key={l.i} data-item={l.i}>
-      {(renders[l.i] = (renders[l.i] ?? 0) + 1) && null}
-    </div>
-  ));
+  const children = layout.map(l => <div key={l.i} data-item={l.i} />);
   const { container } = render(
-    <GridLayout
-      width={600}
-      layout={layout}
-      gridConfig={gridConfig}
-      compactor={compactor}
-      onDrag={onDrag}
-      onResize={onResize}
-      onLayoutChange={onLayoutChange}
+    <Profiler
+      id="grid"
+      onRender={() => {
+        commits++;
+      }}
     >
-      {children}
-    </GridLayout>
+      <GridLayout
+        width={600}
+        layout={layout}
+        gridConfig={gridConfig}
+        compactor={compactor}
+        onDrag={onDrag}
+        onResize={onResize}
+        onLayoutChange={onLayoutChange}
+      >
+        {children}
+      </GridLayout>
+    </Profiler>
   );
   const geometry = installGridGeometry(container, { width: 600, height: 600 });
   geometry.refresh();
   onLayoutChange.mockClear();
   const item = (id: string) =>
     container.querySelector<HTMLElement>(`[data-item="${id}"]`)!;
-  const renderTotal = () =>
-    Object.values(renders).reduce((sum, n) => sum + n, 0);
+  const renderTotal = () => commits;
   return {
     container,
     item,

@@ -109,7 +109,24 @@ export interface GridItemProps extends PositionParams {
   onResizeStop?: GridItemCallback<GridResizeEvent>;
 }
 
-const UNITLESS = new Set(["opacity", "zIndex"]);
+const UNITLESS = new Set([
+  "animationIterationCount",
+  "columnCount",
+  "fillOpacity",
+  "flex",
+  "flexGrow",
+  "flexShrink",
+  "fontWeight",
+  "gridColumn",
+  "gridRow",
+  "lineHeight",
+  "opacity",
+  "order",
+  "scale",
+  "strokeOpacity",
+  "zIndex",
+  "zoom"
+]);
 const NO_LAYOUT: Layout = [];
 const ZERO_POSITION: Position = { top: 0, left: 0, width: 0, height: 0 };
 const asEvent = (e: unknown) => e as Event;
@@ -128,13 +145,28 @@ function pointerOf(e: unknown, touchId?: number): Pointer | undefined {
   return touches.find(t => touchId === undefined || t.identifier === touchId);
 }
 
-/** Write a style object straight onto the node, as React would. */
-function paintStyle(node: HTMLElement, style: CSSProperties): void {
+/** Write a style object straight onto the node, clearing dropped live keys. */
+function paintStyle(
+  node: HTMLElement,
+  style: CSSProperties,
+  tracked: Set<string>,
+  fallback?: CSSProperties
+): void {
   const target = node.style as unknown as Record<string, unknown>;
+  const next = style as Record<string, unknown>;
+  const base = fallback as Record<string, unknown> | undefined;
+  const format = (key: string, value: unknown) =>
+    typeof value === "number" && !UNITLESS.has(key) ? `${value}px` : value;
+  for (const key of tracked) {
+    if (next[key] == null) {
+      const prev = base?.[key];
+      target[key] = prev == null ? "" : format(key, prev);
+    }
+  }
   for (const [key, value] of Object.entries(style)) {
     if (value == null) continue;
-    const unit = typeof value === "number" && !UNITLESS.has(key) ? "px" : "";
-    target[key] = value + unit;
+    tracked.add(key);
+    target[key] = format(key, value);
   }
 }
 
@@ -183,7 +215,7 @@ function GridItemInner(props: GridItemProps): ReactElement {
   const elementRef = useRef<HTMLDivElement>(null);
   const dragPositionRef = useRef<PartialPosition>({ left: 0, top: 0 });
   const resizePositionRef = useRef(ZERO_POSITION);
-  const paintedRef = useRef(false);
+  const paintedRef = useRef<Set<string> | null>(null);
   const prevDroppingRef = useRef<DroppingPosition | undefined>(undefined);
   const pendingRef = useRef<Pending | null>(null);
   const touchIdRef = useRef<number | undefined>(undefined);
@@ -234,9 +266,9 @@ function GridItemInner(props: GridItemProps): ReactElement {
     calcGridItemPosition(props, x, y, w, h, drag, resize);
   const paint = (drag: PartialPosition | null, resize: Position | null) => {
     if (!elementRef.current) return;
-    const style = positionStrategy.calcStyle(positionOf(drag, resize));
-    paintStyle(elementRef.current, style);
-    paintedRef.current = true;
+    const live = positionStrategy.calcStyle(positionOf(drag, resize));
+    const tracked = (paintedRef.current ??= new Set());
+    paintStyle(elementRef.current, live, tracked, style);
   };
 
   const onDragStart: DraggableEventHandler = (e, { node }) => {
@@ -447,11 +479,17 @@ function GridItemInner(props: GridItemProps): ReactElement {
   );
 
   // A paint can leave the node ahead of React's last style diff: write the
-  // rendered style so the next diff starts from the truth.
+  // rendered style and restore any live-only keys so React's next diff matches.
   useLayoutEffect(() => {
-    if (!paintedRef.current || !elementRef.current) return;
-    paintedRef.current = false;
-    paintStyle(elementRef.current, positionStrategy.calcStyle(pos));
+    const tracked = paintedRef.current;
+    if (!tracked || !elementRef.current) return;
+    paintedRef.current = null;
+    paintStyle(
+      elementRef.current,
+      positionStrategy.calcStyle(pos),
+      tracked,
+      style
+    );
   });
 
   const colWidth = calcGridColWidth(props);

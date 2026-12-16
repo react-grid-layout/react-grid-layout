@@ -102,8 +102,10 @@ export function getIndentationValue<B extends Breakpoint>(
 ): readonly [number, number] {
   if (Array.isArray(value)) return value as readonly [number, number];
   const map = value as Partial<Record<B, readonly [number, number]>>;
+  if (breakpoint in map && map[breakpoint] !== undefined) {
+    return map[breakpoint] as readonly [number, number];
+  }
   return (
-    map[breakpoint] ??
     (Object.keys(map) as B[])
       .map(key => map[key])
       .find(v => v !== undefined) ?? [10, 10]
