@@ -1,6 +1,6 @@
 /** Conversions between grid units and pixels. */
 
-import type { Position, ResizeHandleAxis } from "./types.js";
+import type { GridDirection, Position, ResizeHandleAxis } from "./types.js";
 import { clamp } from "./geometry/rect.js";
 
 export { clamp } from "./geometry/rect.js";
@@ -12,6 +12,7 @@ export interface PositionParams {
   readonly cols: number;
   readonly rowHeight: number;
   readonly maxRows: number;
+  readonly direction?: GridDirection;
 }
 
 /** Width of one grid column in pixels. */
@@ -66,7 +67,7 @@ export function calcGridItemPosition(
   const top = Math.round(
     exact ? exact.top : (rowHeight + margin[1]) * y + containerPadding[1]
   );
-  const left = Math.round(
+  let left = Math.round(
     exact ? exact.left : (colWidth + margin[0]) * x + containerPadding[0]
   );
 
@@ -87,6 +88,9 @@ export function calcGridItemPosition(
       const gap = next - top - height;
       if (gap !== margin[1]) height += gap - margin[1];
     }
+    if (positionParams.direction === "rtl") {
+      left = Math.round(positionParams.containerWidth) - left - width;
+    }
   }
 
   return { top, left, width, height };
@@ -96,12 +100,18 @@ export function calcGridItemPosition(
 export function calcXYRaw(
   positionParams: PositionParams,
   top: number,
-  left: number
+  left: number,
+  w = 1
 ): { x: number; y: number } {
-  const { margin, containerPadding, rowHeight } = positionParams;
+  const { margin, containerPadding, rowHeight, containerWidth, direction } =
+    positionParams;
   const colWidth = calcGridColWidth(positionParams);
+  const logicalLeft =
+    direction === "rtl"
+      ? containerWidth - left - calcGridItemWHPx(w, colWidth, margin[0])
+      : left;
   return {
-    x: Math.round((left - containerPadding[0]) / (colWidth + margin[0])),
+    x: Math.round((logicalLeft - containerPadding[0]) / (colWidth + margin[0])),
     y: Math.round((top - containerPadding[1]) / (rowHeight + margin[1]))
   };
 }
@@ -114,7 +124,7 @@ export function calcXY(
   w: number,
   h: number
 ): { x: number; y: number } {
-  const { x, y } = calcXYRaw(positionParams, top, left);
+  const { x, y } = calcXYRaw(positionParams, top, left, w);
   return {
     x: clamp(x, 0, positionParams.cols - w),
     y: clamp(y, 0, positionParams.maxRows - h)

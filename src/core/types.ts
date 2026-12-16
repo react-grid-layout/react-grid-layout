@@ -163,6 +163,9 @@ export interface LayoutConstraint {
   ): { w: number; h: number };
 }
 
+/** Layout direction: 'ltr' (x=0 on left) or 'rtl' (x=0 on right). */
+export type GridDirection = "ltr" | "rtl";
+
 export interface GridConfig {
   /** Default: 12 */
   cols: number;
@@ -174,6 +177,8 @@ export interface GridConfig {
   containerPadding: readonly [number, number] | null;
   /** Default: Infinity */
   maxRows: number;
+  /** Layout direction. Default: 'ltr' */
+  direction?: GridDirection;
 }
 
 export const defaultGridConfig: GridConfig = {
@@ -181,7 +186,8 @@ export const defaultGridConfig: GridConfig = {
   rowHeight: 150,
   margin: [10, 10],
   containerPadding: null,
-  maxRows: Infinity
+  maxRows: Infinity,
+  direction: "ltr"
 };
 
 export interface DragConfig {

@@ -37,7 +37,10 @@ import { moveWithoutMutation } from "../../core/interaction/resolveDrag.js";
 import { boundLayoutInput } from "../../core/validation.js";
 import { getAllCollisions } from "../../core/collision.js";
 import { compactorFor } from "../../core/compactors.js";
-import { defaultPositionStrategy } from "../../core/position.js";
+import {
+  defaultPositionStrategy,
+  mirrorHandleAxis
+} from "../../core/position.js";
 import { defaultConstraints } from "../../core/constraints.js";
 import { devWarn, isDevelopment } from "../../core/dev.js";
 
@@ -256,10 +259,8 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     warnScope
   } = props;
 
-  const { cols, rowHeight, maxRows, margin, containerPadding } = useConfig(
-    defaultGridConfig,
-    props.gridConfig
-  );
+  const { cols, rowHeight, maxRows, margin, containerPadding, direction } =
+    useConfig(defaultGridConfig, props.gridConfig);
   const drag = useConfig<DragConfig>(defaultDragConfig, props.dragConfig);
   const resize = useConfig<ResizeConfig>(
     defaultResizeConfig,
@@ -280,7 +281,8 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     maxRows,
     rowHeight,
     containerWidth: width,
-    containerPadding: containerPadding ?? margin
+    containerPadding: containerPadding ?? margin,
+    direction
   };
   const bound = (item: LayoutItem): LayoutItem =>
     boundLayoutInput([item], { cols, maxRows }, warnScope)[0]!;
@@ -911,6 +913,10 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     const draggable = l.isDraggable ?? (!l.static && drag.enabled);
     const resizable = l.isResizable ?? (!l.static && resize.enabled);
 
+    const handles = l.resizeHandles ?? resize.handles;
+    const resizeHandles =
+      direction === "rtl" ? handles.map(mirrorHandleAxis) : handles;
+
     return (
       <GridItem
         {...geometry}
@@ -944,7 +950,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         positionStrategy={positionStrategy}
         dragThreshold={drag.threshold}
         droppingPosition={isDroppingItem ? droppingPosition : undefined}
-        resizeHandles={l.resizeHandles ?? resize.handles}
+        resizeHandles={resizeHandles}
         resizeHandle={resize.handleComponent as ResizeHandle | undefined}
         constraints={constraints}
         layoutItem={l}
@@ -969,6 +975,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   return (
     <div
       ref={setGridRef}
+      dir={direction === "rtl" ? "rtl" : undefined}
       className={cx(layoutClassName, className)}
       style={{ height: autoSize ? containerHeight : undefined, ...style }}
       onDrop={isDroppable ? handleDrop : undefined}

@@ -12,7 +12,8 @@ import type {
   Breakpoint,
   Breakpoints,
   ResponsiveLayouts,
-  Compactor
+  Compactor,
+  GridDirection
 } from "../../core/types.js";
 import { validateResponsiveLayoutsInput } from "../../core/validation.js";
 import { cloneLayout } from "../../core/layout.js";
@@ -54,6 +55,8 @@ export interface ResponsiveGridLayoutProps<
   margin?: Margin | Partial<Record<B, Margin>>;
   /** Fixed, or per breakpoint */
   containerPadding?: Margin | Partial<Record<B, Margin | null>> | null;
+  /** Layout direction. Default: 'ltr' */
+  direction?: GridDirection;
   onBreakpointChange?: (newBreakpoint: B, cols: number) => void;
   onLayoutChange?: (layout: Layout, layouts: ResponsiveLayouts<B>) => void;
   onWidthChange?: (
@@ -83,6 +86,7 @@ function ResponsiveGridLayoutInner<B extends Breakpoint = string>(
     maxRows = Infinity,
     margin: propMargin = [10, 10] as Margin,
     containerPadding: propContainerPadding = null,
+    direction,
     compactor: compactorProp,
     onBreakpointChange = noop,
     onLayoutChange = noop,
@@ -301,9 +305,17 @@ function ResponsiveGridLayoutInner<B extends Breakpoint = string>(
       rowHeight,
       maxRows,
       margin: currentMargin,
-      containerPadding: currentContainerPadding
+      containerPadding: currentContainerPadding,
+      direction
     }),
-    [cols, rowHeight, maxRows, currentMargin, currentContainerPadding]
+    [
+      cols,
+      rowHeight,
+      maxRows,
+      currentMargin,
+      currentContainerPadding,
+      direction
+    ]
   );
 
   return (

@@ -43,6 +43,7 @@ import {
 } from "../../core/constraints.js";
 import {
   defaultPositionStrategy,
+  mirrorHandleAxis,
   resizeItemInDirection
 } from "../../core/position.js";
 
@@ -277,7 +278,7 @@ function GridItemInner(props: GridItemProps): ReactElement {
     }
   });
   const constrainedXY = (top: number, left: number) => {
-    const raw = calcXYRaw(props, top, left);
+    const raw = calcXYRaw(props, top, left, w);
     return applyPositionConstraints(
       constraints,
       layoutItem,
@@ -435,6 +436,8 @@ function GridItemInner(props: GridItemProps): ReactElement {
       before?.();
       if (!handler) return;
       const handleAxis = axis as ResizeHandleAxis;
+      const logicalHandle =
+        props.direction === "rtl" ? mirrorHandleAxis(handleAxis) : handleAxis;
       const updatedSize = resizeItemInDirection(
         handleAxis,
         positionOf(null, null),
@@ -450,7 +453,7 @@ function GridItemInner(props: GridItemProps): ReactElement {
         layoutItem,
         raw.w,
         raw.h,
-        handleAxis,
+        logicalHandle,
         constraintContext(node)
       );
       handler(i, newW, newH, {
@@ -458,7 +461,7 @@ function GridItemInner(props: GridItemProps): ReactElement {
         e: e.nativeEvent ?? asEvent(e),
         node,
         size: updatedSize,
-        handle: handleAxis
+        handle: logicalHandle
       });
     };
 
@@ -558,12 +561,14 @@ function GridItemInner(props: GridItemProps): ReactElement {
     e.stopPropagation();
 
     const node = e.currentTarget;
+    const logicalHandle =
+      props.direction === "rtl" ? mirrorHandleAxis(axis) : axis;
     const { w: newW, h: newH } = applySizeConstraints(
       constraints,
       layoutItem,
       w + dw,
       h + dh,
-      axis,
+      logicalHandle,
       constraintContext(node)
     );
     if (newW === w && newH === h) return;
@@ -573,7 +578,7 @@ function GridItemInner(props: GridItemProps): ReactElement {
       e: e.nativeEvent ?? asEvent(e),
       node,
       size: { width: nextPos.width, height: nextPos.height },
-      handle: axis
+      handle: logicalHandle
     };
     props.onResizeStart?.(i, w, h, data);
     props.onResize?.(i, newW, newH, data);
@@ -682,7 +687,14 @@ function GridItemInner(props: GridItemProps): ReactElement {
  */
 const MEMO_KEYS = [
   ...["x", "y", "w", "h", "minW", "maxW", "minH", "maxH", "cols", "rowHeight"],
-  ...["containerWidth", "maxRows", "margin", "containerPadding", "children"],
+  ...[
+    "containerWidth",
+    "maxRows",
+    "margin",
+    "containerPadding",
+    "direction",
+    "children"
+  ],
   ...["transformScale", "isDraggable", "isResizable", "isBounded"],
   ...["allowMobileScroll", "dragEnableUserSelectHack", "cssTransforms"],
   ...["resizeEnableUserSelectHack", "droppingPosition"],

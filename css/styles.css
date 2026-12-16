@@ -11,6 +11,8 @@
   user-select: none;
 }
 .react-grid-item.cssTransforms {
+  left: 0;
+  top: 0;
   transition-property: transform, width, height;
 }
 .react-grid-item.resizing {
