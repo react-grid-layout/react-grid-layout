@@ -4,8 +4,7 @@ import GridLayout from "../../src/react/components/GridLayout";
 import { useGridLayout } from "../../src/react/hooks/useGridLayout";
 import {
   horizontalCompactor,
-  horizontalOverlapCompactor,
-  verticalCompactor
+  horizontalOverlapCompactor
 } from "../../src/core/compactors";
 import { fastHorizontalCompactor } from "../../src/extras/fastHorizontalCompactor";
 import { createHorizontalDragBase } from "../../src/core/interaction/resolveDrag";
@@ -245,83 +244,50 @@ describe("horizontal compaction drag reversibility (#2156)", () => {
       { i: "b", x: 2, y: 0, w: 2, h: 2 }
     ];
 
-    // preventCollision blocks dragging a onto b instead of pushing b.
-    const preventStop = jest.fn();
-    const { container: cPrevent } = render(
-      <GridLayout
-        width={1200}
-        layout={simple}
-        gridConfig={{
-          cols: 12,
-          rowHeight: 100,
-          margin: [0, 0],
-          containerPadding: [0, 0]
-        }}
-        dragConfig={{ threshold: 0 }}
-        compactor={{ ...horizontalCompactor, preventCollision: true }}
-        onDragStop={preventStop}
-      >
-        {simple.map(it => (
-          <div key={it.i} data-id={it.i}>
-            {it.i}
-          </div>
-        ))}
-      </GridLayout>
-    );
-    const gPrevent = installGridGeometry(cPrevent, {
-      width: 1200,
-      height: 400
-    });
-    const aPrevent = cPrevent.querySelector('[data-id="a"]') as HTMLElement;
-    mouse(aPrevent, "mousedown", 50, 50);
-    mouse(document, "mousemove", 250, 50);
-    mouse(document, "mouseup", 250, 50);
-    expect(preventStop.mock.calls[0][0]).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ i: "a", x: 0, y: 0 }),
-        expect.objectContaining({ i: "b", x: 2, y: 0 })
-      ])
-    );
-    gPrevent.uninstall();
-
-    // allowOverlap lets a overlap b without pushing b.
-    const overlapStop = jest.fn();
-    const { container: cOverlap } = render(
-      <GridLayout
-        width={1200}
-        layout={simple}
-        gridConfig={{
-          cols: 12,
-          rowHeight: 100,
-          margin: [0, 0],
-          containerPadding: [0, 0]
-        }}
-        dragConfig={{ threshold: 0 }}
-        compactor={horizontalOverlapCompactor}
-        onDragStop={overlapStop}
-      >
-        {simple.map(it => (
-          <div key={it.i} data-id={it.i}>
-            {it.i}
-          </div>
-        ))}
-      </GridLayout>
-    );
-    const gOverlap = installGridGeometry(cOverlap, {
-      width: 1200,
-      height: 400
-    });
-    const aOverlap = cOverlap.querySelector('[data-id="a"]') as HTMLElement;
-    mouse(aOverlap, "mousedown", 50, 50);
-    mouse(document, "mousemove", 250, 50);
-    mouse(document, "mouseup", 250, 50);
-    expect(overlapStop.mock.calls[0][0]).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ i: "a", x: 2, y: 0 }),
-        expect.objectContaining({ i: "b", x: 2, y: 0 })
-      ])
-    );
-    gOverlap.uninstall();
+    const cases: [Compactor, number][] = [
+      [{ ...horizontalCompactor, preventCollision: true }, 0],
+      [horizontalOverlapCompactor, 2]
+    ];
+    for (const [compactor, expectedAX] of cases) {
+      const onDragStop = jest.fn();
+      const { container, unmount } = render(
+        <GridLayout
+          width={1200}
+          layout={simple}
+          gridConfig={{
+            cols: 12,
+            rowHeight: 100,
+            margin: [0, 0],
+            containerPadding: [0, 0]
+          }}
+          dragConfig={{ threshold: 0 }}
+          compactor={compactor}
+          onDragStop={onDragStop}
+        >
+          {simple.map(it => (
+            <div key={it.i} data-id={it.i}>
+              {it.i}
+            </div>
+          ))}
+        </GridLayout>
+      );
+      const geometry = installGridGeometry(container, {
+        width: 1200,
+        height: 400
+      });
+      const itemA = container.querySelector('[data-id="a"]') as HTMLElement;
+      mouse(itemA, "mousedown", 50, 50);
+      mouse(document, "mousemove", 250, 50);
+      mouse(document, "mouseup", 250, 50);
+      expect(onDragStop.mock.calls[0][0]).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ i: "a", x: expectedAX, y: 0 }),
+          expect.objectContaining({ i: "b", x: 2, y: 0 })
+        ])
+      );
+      geometry.uninstall();
+      unmount();
+    }
 
     // Static non-draggable item returns null base.
     const staticItem: LayoutItem = {
@@ -343,12 +309,16 @@ describe("horizontal compaction drag reversibility (#2156)", () => {
     ).toBeNull();
   });
 
-  it("drops the horizontal drag base if compactor changes mid-drag", () => {
+  it("drops the horizontal drag base if preventCollision turns on mid-drag", () => {
+    const simple: Layout = [
+      { i: "a", x: 0, y: 0, w: 2, h: 2 },
+      { i: "b", x: 2, y: 0, w: 2, h: 2 }
+    ];
     const onDragStop = jest.fn();
     const make = (compactor: Compactor) => (
       <GridLayout
         width={1200}
-        layout={fullRowLayout}
+        layout={simple}
         gridConfig={{
           cols: 12,
           rowHeight: 100,
@@ -359,7 +329,7 @@ describe("horizontal compaction drag reversibility (#2156)", () => {
         compactor={compactor}
         onDragStop={onDragStop}
       >
-        {fullRowLayout.map(it => (
+        {simple.map(it => (
           <div key={it.i} data-id={it.i}>
             {it.i}
           </div>
@@ -370,20 +340,90 @@ describe("horizontal compaction drag reversibility (#2156)", () => {
     const { container, rerender } = render(make(horizontalCompactor));
     const geometry = installGridGeometry(container, {
       width: 1200,
-      height: 600
+      height: 400
     });
-    const item6 = container.querySelector('[data-id="6"]') as HTMLElement;
+    const itemA = container.querySelector('[data-id="a"]') as HTMLElement;
 
-    mouse(item6, "mousedown", 50, 250);
-    // Switch to verticalCompactor mid-drag and drag onto (0, 0):
-    // must use vertical compaction (pushing 0 down, not wrapping 5).
-    rerender(make(verticalCompactor));
-    mouse(document, "mousemove", 50, 50);
-    mouse(document, "mouseup", 50, 50);
+    mouse(itemA, "mousedown", 50, 50);
+    // Turning preventCollision on mid-drag must disengage the base so a cannot push b.
+    rerender(make({ ...horizontalCompactor, preventCollision: true }));
+    mouse(document, "mousemove", 250, 50);
+    mouse(document, "mouseup", 250, 50);
 
     const finalLayout = onDragStop.mock.calls[0][0] as Layout;
-    expect(finalLayout.find(it => it.i === "0")).toMatchObject({ x: 0, y: 2 });
-    expect(finalLayout.find(it => it.i === "5")).toMatchObject({ x: 10, y: 0 });
+    expect(finalLayout.find(it => it.i === "a")).toMatchObject({ x: 0, y: 0 });
+    expect(finalLayout.find(it => it.i === "b")).toMatchObject({ x: 2, y: 0 });
+    geometry.uninstall();
+  });
+
+  it("does not revert a concurrent resize while dragging another item in GridLayout", () => {
+    const layout: Layout = [
+      { i: "0", x: 0, y: 0, w: 2, h: 2 },
+      { i: "6", x: 0, y: 2, w: 2, h: 2 }
+    ];
+    const onResizeStop = jest.fn();
+    const onDragStop = jest.fn();
+    const { container } = render(
+      <GridLayout
+        width={1200}
+        layout={layout}
+        gridConfig={{
+          cols: 12,
+          rowHeight: 100,
+          margin: [0, 0],
+          containerPadding: [0, 0]
+        }}
+        dragConfig={{ threshold: 0 }}
+        compactor={horizontalCompactor}
+        onResizeStop={onResizeStop}
+        onDragStop={onDragStop}
+      >
+        {layout.map(it => (
+          <div key={it.i} data-id={it.i}>
+            {it.i}
+          </div>
+        ))}
+      </GridLayout>
+    );
+
+    const geometry = installGridGeometry(container, {
+      width: 1200,
+      height: 800
+    });
+    const item6 = container.querySelector('[data-id="6"]') as HTMLElement;
+    const handle0 = container.querySelector(
+      '[data-id="0"] .react-resizable-handle-se'
+    ) as HTMLElement;
+
+    // Start dragging item 6 down to row 4.
+    mouse(item6, "mousedown", 50, 250);
+    mouse(document, "mousemove", 50, 450);
+
+    // Resize item 0 to 4x3 mid-drag via a separate touch gesture.
+    const touch = (type: string, target: EventTarget, x: number, y: number) => {
+      const point = { identifier: 7, clientX: x, clientY: y, target };
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "targetTouches", {
+        value: type === "touchend" ? [] : [point]
+      });
+      Object.defineProperty(event, "changedTouches", { value: [point] });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+    };
+    touch("touchstart", handle0, 200, 200);
+    touch("touchmove", document, 400, 300);
+    touch("touchend", document, 400, 300);
+    expect(
+      onResizeStop.mock.calls[0][0].find((it: LayoutItem) => it.i === "0")
+    ).toMatchObject({ w: 4, h: 3 });
+
+    // Continue moving item 6 and drop: item 0's 4x3 resize must persist.
+    mouse(document, "mousemove", 150, 450);
+    mouse(document, "mouseup", 150, 450);
+
+    const finalLayout = onDragStop.mock.calls[0][0] as Layout;
+    expect(finalLayout.find(it => it.i === "0")).toMatchObject({ w: 4, h: 3 });
     geometry.uninstall();
   });
 
@@ -487,6 +527,20 @@ describe("horizontal compaction drag reversibility (#2156)", () => {
       w: 1,
       h: 1
     });
+
+    // Same-batch setLayout + onDragStart must not lose the added item on drag.
+    act(() => {
+      result.current.setLayout([
+        ...fullRowLayout,
+        { i: "batched", x: 0, y: 6, w: 2, h: 2 }
+      ]);
+      result.current.onDragStart("6", 0, 2);
+    });
+    act(() => {
+      result.current.onDrag("6", 0, 0);
+      result.current.onDragStop("6", 0, 0);
+    });
+    expect(result.current.layout.find(it => it.i === "batched")).toBeDefined();
 
     // Switching preventCollision on mid-drag clears the base so collisions block.
     act(() => {

@@ -128,10 +128,7 @@ export function useGridLayout({
   const prevLayoutRef = useRef<Layout>(layout);
 
   const setLayout = useCallback(
-    (next: Layout) => {
-      horizontalDragBaseRef.current = null;
-      setLayoutState(intake(next));
-    },
+    (next: Layout) => setLayoutState(intake(next)),
     [intake]
   );
 
@@ -153,7 +150,7 @@ export function useGridLayout({
   const moveAndCompact = useCallback(
     (itemId: string, x: number, y: number): Layout | null => {
       const hBase = horizontalDragBaseRef.current;
-      if (hBase && hBase.oldItem.i === itemId) {
+      if (hBase && hBase.oldItem.i === itemId && hBase.owned.has(layout)) {
         return resolveHorizontalDrag(hBase, x, y, compactor, cols).compacted;
       }
       const item = getLayoutItem(layout, itemId);
@@ -246,7 +243,6 @@ export function useGridLayout({
 
   const onResize = useCallback(
     (itemId: string, w: number, h: number, x?: number, y?: number) => {
-      horizontalDragBaseRef.current = null;
       setLayoutState(
         settle(
           layout.map(item => {
@@ -275,7 +271,6 @@ export function useGridLayout({
 
   const onDropDragOver = useCallback(
     (droppingItem: LayoutItem, position: DroppingPosition) => {
-      horizontalDragBaseRef.current = null;
       if (!getLayoutItem(layout, droppingItem.i)) {
         // Resolved rows may exceed intake bounds: validate only the new item.
         const bounded = boundLayoutInput(
@@ -291,14 +286,12 @@ export function useGridLayout({
   );
 
   const onDropDragLeave = useCallback(() => {
-    horizontalDragBaseRef.current = null;
     setLayoutState(layout.filter(item => item.i !== DROPPING_ID));
     setDropState(IDLE_DROP);
   }, [layout]);
 
   const onDrop = useCallback(
     (droppingItem: LayoutItem) => {
-      horizontalDragBaseRef.current = null;
       setLayoutState(
         settle(
           layout.map(item =>

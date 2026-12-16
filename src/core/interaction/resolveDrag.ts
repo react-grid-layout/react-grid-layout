@@ -7,6 +7,8 @@ export interface HorizontalDragBase {
   readonly oldItem: LayoutItem;
   readonly index: number;
   readonly restCompacted: Layout;
+  /** Layouts produced by this drag; any external edit disengages the base. */
+  readonly owned: WeakSet<Layout>;
 }
 
 /**
@@ -41,7 +43,8 @@ export function createHorizontalDragBase(
     oldLayout: layout,
     oldItem: cloneLayoutItem(item),
     index,
-    restCompacted: compactor.compact(cloneLayout(rest), cols)
+    restCompacted: compactor.compact(cloneLayout(rest), cols),
+    owned: new WeakSet([layout])
   };
 }
 
@@ -84,6 +87,7 @@ export function resolveHorizontalDrag(
   // Clone before compacting: classicCompactor mutates later items in place
   // during resolveCollision, which would otherwise corrupt base.restCompacted.
   const compacted = compactor.compact(cloneLayout(newLayout), cols);
+  base.owned.add(compacted);
   const moved = newLayout[base.index] ?? placed;
   return { newLayout, compacted, moved };
 }

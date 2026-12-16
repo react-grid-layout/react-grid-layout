@@ -552,7 +552,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     y: number
   ) => {
     const hBase = horizontalDragBaseRef.current;
-    if (hBase && hBase.oldItem.i === i) {
+    if (hBase && hBase.oldItem.i === i && hBase.owned.has(currentLayout)) {
       return resolveHorizontalDrag(hBase, x, y, compactor, cols);
     }
     const newLayout = move(currentLayout, l, x, y);
