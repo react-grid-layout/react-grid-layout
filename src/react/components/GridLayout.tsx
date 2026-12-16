@@ -705,7 +705,10 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       setActiveDrag(null);
       setResizing(false);
       setLayout(finalLayout);
-      notifyLayoutChange(finalLayout, true);
+      notifyLayoutChange(
+        finalLayout,
+        isDroppable || droppingDOMNodeRef.current !== null
+      );
     }
   );
 
