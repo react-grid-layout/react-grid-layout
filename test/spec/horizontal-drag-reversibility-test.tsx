@@ -470,6 +470,47 @@ describe("horizontal compaction drag reversibility (#2156)", () => {
     }
   );
 
+  it("keeps the useGridLayout drag base for equivalent inline compactors", () => {
+    const { result, rerender } = renderHook(
+      ({ compactor }: { compactor: Compactor }) =>
+        useGridLayout({
+          layout: fullRowLayout,
+          cols: 12,
+          compactor
+        }),
+      { initialProps: { compactor: { ...horizontalCompactor } as Compactor } }
+    );
+
+    act(() => {
+      result.current.onDragStart("6", 0, 2);
+    });
+    // Host re-renders with a newly allocated but semantically equivalent compactor.
+    rerender({ compactor: { ...horizontalCompactor } });
+    act(() => {
+      result.current.onDrag("6", 0, 0);
+    });
+    expect(result.current.layout.find(it => it.i === "5")!.y).toBeGreaterThan(
+      0
+    );
+
+    rerender({ compactor: { ...horizontalCompactor } });
+    act(() => {
+      result.current.onDrag("6", 0, 2);
+    });
+    // Item 5 must be restored in the return preview itself, before onDragStop.
+    expect(result.current.layout.find(it => it.i === "5")).toMatchObject({
+      x: 10,
+      y: 0
+    });
+    act(() => {
+      result.current.onDragStop("6", 0, 2);
+    });
+    expect(result.current.layout.find(it => it.i === "5")).toMatchObject({
+      x: 10,
+      y: 0
+    });
+  });
+
   it("preserves mid-drag setLayout, onResize, preventCollision, and compactor changes in useGridLayout", () => {
     // Mid-drag setLayout adding an item must not be discarded by the drag base.
     const { result, rerender } = renderHook(

@@ -54,6 +54,7 @@ import {
   eachChild,
   indexById,
   dataGridOf,
+  sameCompactor,
   synchronizeLayoutWithChildren,
   useEvent,
   useWarningScope
@@ -118,24 +119,6 @@ const movedItem = (before: Layout, after: Layout, item: LayoutItem) =>
 /** A config prop merged over its defaults, stable while the prop is. */
 function useConfig<T extends object>(defaults: T, partial?: Partial<T>): T {
   return useMemo(() => ({ ...defaults, ...partial }), [defaults, partial]);
-}
-
-/**
- * Whether swapping one compactor for the other needs no re-sync (RX-8b). A
- * class compactor's `compact` may read instance state: compare those by identity.
- */
-function sameCompactor(a: Compactor, b: Compactor): boolean {
-  const own = (c: Compactor) =>
-    Object.prototype.hasOwnProperty.call(c, "compact");
-  return (
-    a === b ||
-    (a.type === b.type &&
-      a.allowOverlap === b.allowOverlap &&
-      a.preventCollision === b.preventCollision &&
-      a.compact === b.compact &&
-      own(a) &&
-      own(b))
-  );
 }
 
 /** Layout equality, ignoring `moved` so a drag that ends where it began is no change. */
@@ -552,7 +535,15 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     y: number
   ) => {
     const hBase = horizontalDragBaseRef.current;
-    if (hBase && hBase.oldItem.i === i && hBase.owned.has(currentLayout)) {
+    if (
+      hBase &&
+      hBase.oldItem.i === i &&
+      hBase.cols === cols &&
+      hBase.owned.has(currentLayout) &&
+      compactor.type === "horizontal" &&
+      !preventCollision &&
+      !allowOverlap
+    ) {
       return resolveHorizontalDrag(hBase, x, y, compactor, cols);
     }
     const newLayout = move(currentLayout, l, x, y);

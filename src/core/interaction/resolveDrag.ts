@@ -6,6 +6,7 @@ export interface HorizontalDragBase {
   readonly oldLayout: Layout;
   readonly oldItem: LayoutItem;
   readonly index: number;
+  readonly cols: number;
   readonly restCompacted: Layout;
   /** Layouts produced by this drag; any external edit disengages the base. */
   readonly owned: WeakSet<Layout>;
@@ -43,6 +44,7 @@ export function createHorizontalDragBase(
     oldLayout: layout,
     oldItem: cloneLayoutItem(item),
     index,
+    cols,
     restCompacted: compactor.compact(cloneLayout(rest), cols),
     owned: new WeakSet([layout])
   };
