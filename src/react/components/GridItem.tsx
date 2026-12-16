@@ -108,6 +108,10 @@ export interface GridItemProps extends PositionParams {
   onResizeStart?: GridItemCallback<GridResizeEvent>;
   onResize?: GridItemCallback<GridResizeEvent>;
   onResizeStop?: GridItemCallback<GridResizeEvent>;
+  /** Pause edge auto-scroll while dragging over a peer grid. */
+  suppressEdgeScroll?: boolean;
+  /** Hide the in-grid dragged item while GridTransferProvider renders a portal overlay. */
+  hideForOverlay?: boolean;
 }
 
 const UNITLESS = new Set([
@@ -157,11 +161,41 @@ function resizeKeyDelta(
   return [0, 0];
 }
 
+export interface DragGrabInfo {
+  readonly offsetX: number;
+  readonly offsetY: number;
+  readonly width: number;
+  readonly height: number;
+  readonly touchId?: number;
+}
+
+const dragGrabInfo = new WeakMap<HTMLElement, DragGrabInfo>();
+
+export function measureDragGrab(
+  rect: DOMRect,
+  clientX: number,
+  clientY: number,
+  touchId?: number
+): DragGrabInfo {
+  return {
+    offsetX: rect.width > 0 ? clientX - rect.left : rect.width / 2,
+    offsetY: rect.height > 0 ? clientY - rect.top : rect.height / 2,
+    width: rect.width,
+    height: rect.height,
+    touchId
+  };
+}
+
+/** Initial pointer-to-node offset captured at mousedown/touchstart (before dragThreshold). */
+export function getDragGrabInfo(node: HTMLElement): DragGrabInfo | undefined {
+  return dragGrabInfo.get(node);
+}
+
 /**
  * Where the drag pointer is: the mouse event itself, or the touch DraggableCore
  * follows, which another finger on the item must not steer.
  */
-function pointerOf(e: unknown, touchId?: number): Pointer | undefined {
+export function pointerOf(e: unknown, touchId?: number): Pointer | undefined {
   const { targetTouches, changedTouches } = e as Partial<TouchEvent>;
   if (!targetTouches && !changedTouches) return e as Pointer;
   const touches = [
@@ -231,7 +265,9 @@ function GridItemInner(props: GridItemProps): ReactElement {
     layout = NO_LAYOUT,
     onDragStart: onDragStartProp,
     onDrag: onDragProp,
-    onDragStop: onDragStopProp
+    onDragStop: onDragStopProp,
+    suppressEdgeScroll,
+    hideForOverlay
   } = props;
   const { cols, containerWidth, margin, rowHeight, maxRows } = props;
 
@@ -305,6 +341,15 @@ function GridItemInner(props: GridItemProps): ReactElement {
 
     const parent = offsetParent.getBoundingClientRect();
     const rect = node.getBoundingClientRect();
+    dragGrabInfo.set(
+      node,
+      measureDragGrab(
+        rect,
+        pointer.clientX,
+        pointer.clientY,
+        pointer.identifier
+      )
+    );
     let { left, top } = rect;
     if (positionStrategy.calcDragPosition) {
       // Page coordinates scaled by the strategy (#2231).
@@ -390,7 +435,9 @@ function GridItemInner(props: GridItemProps): ReactElement {
       });
     }
 
-    edgeScrollRef.current?.feed(pointer.clientX, pointer.clientY);
+    if (!suppressEdgeScroll) {
+      edgeScrollRef.current?.feed(pointer.clientX, pointer.clientY);
+    }
 
     let top = dragPositionRef.current.top + moveY;
     let left = dragPositionRef.current.left + moveX;
@@ -505,6 +552,24 @@ function GridItemInner(props: GridItemProps): ReactElement {
     dragPosition,
     resizing ? resizePositionRef.current : null
   );
+
+  // Pause edge auto-scroll while dragging over a peer grid, and recreate it if
+  // the pointer returns to the source grid during the same gesture.
+  useLayoutEffect(() => {
+    if (!dragging) return;
+    if (suppressEdgeScroll && edgeScrollRef.current) {
+      stopEdgeScroll();
+    } else if (
+      !suppressEdgeScroll &&
+      !edgeScrollRef.current &&
+      elementRef.current
+    ) {
+      edgeScrollRef.current = createEdgeScrollController(
+        elementRef.current,
+        touchIdRef.current
+      );
+    }
+  }, [dragging, suppressEdgeScroll]);
 
   // A paint can leave the node ahead of React's last style diff: write the
   // rendered style and restore any live-only keys so React's next diff matches.
@@ -679,7 +744,8 @@ function GridItemInner(props: GridItemProps): ReactElement {
           style: {
             ...style,
             ...childProps.style,
-            ...positionStrategy.calcStyle(pos)
+            ...positionStrategy.calcStyle(pos),
+            ...(dragging && hideForOverlay ? { opacity: 0 } : null)
           }
         } as Record<string, unknown>)}
       </Resizable>
@@ -704,6 +770,7 @@ const MEMO_KEYS = [
   ...["transformScale", "isDraggable", "isResizable", "isBounded"],
   ...["allowMobileScroll", "dragEnableUserSelectHack", "cssTransforms"],
   ...["resizeEnableUserSelectHack", "droppingPosition"],
+  ...["suppressEdgeScroll", "hideForOverlay"],
   ...["onDrag", "onDragStop", "onResize", "onResizeStop"]
 ] as (keyof GridItemProps)[];
 

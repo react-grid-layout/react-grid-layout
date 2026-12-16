@@ -98,6 +98,11 @@ export function eachChild(
   });
 }
 
+export interface PendingTransferSync {
+  readonly add?: LayoutItem | null;
+  readonly removeId?: string | null;
+}
+
 /**
  * One layout item per child: an item already in `initial` is kept, a new one
  * comes from its `data-grid` or lands at the bottom. Then bounds are corrected
@@ -105,6 +110,10 @@ export function eachChild(
  *
  * With `reseed`, kept items take the child's authored size, so an item does not
  * shrink when a generated breakpoint layout grows (#2110). Positions are kept.
+ *
+ * Optional `pendingTransfer` adjusts the item set BEFORE compaction so an
+ * unbatched or 1-tick deferred child addition/removal after a cross-grid
+ * transfer preserves placement and avoids phantom 1x1 resurrections.
  */
 export function synchronizeLayoutWithChildren(
   initial: Layout,
@@ -113,13 +122,22 @@ export function synchronizeLayoutWithChildren(
   compactor: Compactor,
   maxRows: number,
   warnScope: object | null,
-  reseed = false
+  reseed = false,
+  pendingTransfer?: PendingTransferSync
 ): Layout {
   const existing = indexById(initial);
   const layout: LayoutItem[] = [];
+  const removeId = pendingTransfer?.removeId ?? null;
+  const pendingAdd = pendingTransfer?.add ?? null;
+  let sawPendingAdd = false;
 
   eachChild(children, (i, child) => {
-    const found = existing.get(i);
+    if (removeId !== null && i === removeId) return;
+    if (pendingAdd !== null && i === pendingAdd.i) sawPendingAdd = true;
+
+    const found =
+      existing.get(i) ??
+      (pendingAdd !== null && i === pendingAdd.i ? pendingAdd : undefined);
     const raw = found && !reseed ? undefined : dataGridOf(child);
     const authored =
       raw &&
@@ -165,6 +183,10 @@ export function synchronizeLayoutWithChildren(
       layout.push({ i, x: 0, y: bottom(layout), w: 1, h: 1 });
     }
   });
+
+  if (pendingAdd !== null && !sawPendingAdd) {
+    layout.push(cloneLayoutItem(existing.get(pendingAdd.i) ?? pendingAdd));
+  }
 
   return compactor.compact(correctBounds(layout, { cols }), cols);
 }

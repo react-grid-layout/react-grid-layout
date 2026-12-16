@@ -30,6 +30,7 @@ React-Grid-Layout is a draggable and resizable grid layout system for React, wit
 - [Installation](#installation)
 - [Quick Start](#quick-start)
 - [Responsive Usage](#responsive-usage)
+- [Cross-Grid Transfer](#cross-grid-transfer)
 - [Providing Grid Width](#providing-grid-width)
 - [Hooks API](#hooks-api)
 - [API Reference](#api-reference)
@@ -149,6 +150,7 @@ function MyGrid() {
 1. [Pluggable Constraints](https://react-grid-layout.github.io/react-grid-layout/examples/19-constraints.html)
 1. [Aspect Ratio Constraints](https://react-grid-layout.github.io/react-grid-layout/examples/20-aspect-ratio.html)
 1. [Custom Constraints](https://react-grid-layout.github.io/react-grid-layout/examples/21-custom-constraints.html)
+1. [Cross-Grid Transfer](https://react-grid-layout.github.io/react-grid-layout/examples/22-cross-grid-drag.html)
 
 #### Projects Using React-Grid-Layout
 
@@ -288,6 +290,68 @@ function MyResponsiveGrid() {
   );
 }
 ```
+
+## Cross-Grid Transfer
+
+Wrap two or more `GridLayout` or `ResponsiveGridLayout` instances in `<GridTransferProvider>` and pass `transferConfig={{ gridId }}` on each participating grid to drag items across grids.
+
+```tsx
+import { useState } from "react";
+import GridLayout, {
+  GridTransferProvider,
+  type GridTransferEvent,
+  type Layout
+} from "react-grid-layout";
+
+function TwoGrids() {
+  const [left, setLeft] = useState<Layout>([
+    { i: "a", x: 0, y: 0, w: 2, h: 1 }
+  ]);
+  const [right, setRight] = useState<Layout>([
+    { i: "b", x: 0, y: 0, w: 2, h: 1 }
+  ]);
+
+  const handleTransfer = (ev: GridTransferEvent) => {
+    if (ev.fromGridId === "left" && ev.toGridId === "right") {
+      setLeft(ev.sourceLayout);
+      setRight(ev.targetLayout);
+    } else if (ev.fromGridId === "right" && ev.toGridId === "left") {
+      setRight(ev.sourceLayout);
+      setLeft(ev.targetLayout);
+    }
+  };
+
+  return (
+    <GridTransferProvider onTransfer={handleTransfer}>
+      <GridLayout
+        width={400}
+        layout={left}
+        transferConfig={{ gridId: "left" }}
+        onLayoutChange={setLeft}
+      >
+        {left.map(it => (
+          <div key={it.i}>{it.i}</div>
+        ))}
+      </GridLayout>
+      <GridLayout
+        width={400}
+        layout={right}
+        transferConfig={{ gridId: "right" }}
+        onLayoutChange={setRight}
+      >
+        {right.map(it => (
+          <div key={it.i}>{it.i}</div>
+        ))}
+      </GridLayout>
+    </GridTransferProvider>
+  );
+}
+```
+
+- **Atomic updates:** Prefer `<GridTransferProvider onTransfer>` when one parent owns both grids. For independently owned grids, pass `transferConfig.onTransferOut` and `transferConfig.onTransferIn` (both receive the compacted next layout and fire before `onLayoutChange`).
+- **Acceptance & bounds:** Use `transferConfig.canAccept(item, fromGridId)` to reject incoming items. Target grids automatically reject duplicate item IDs, `preventCollision` conflicts, and placements exceeding `maxRows`, and clamp incoming widths/constraints to target `cols`/`maxRows`.
+- **Overflow / scrolling containers:** Pass `renderOverlay={(session) => ...}` on `<GridTransferProvider>` to render a `document.body`-portaled drag overlay (`position: fixed`, moved imperatively via DOM transform with zero React re-renders per pixel) so dragged items are not clipped by `overflow: auto` or `transform` ancestors.
+- **Bounded grids:** Items clamped by `dragConfig.bounded: true` do not transfer unless overridden with `isBounded: false` on the item.
 
 ## Providing Grid Width
 
@@ -736,6 +800,27 @@ interface DropConfig {
   enabled: boolean; // Allow external drops (default: false)
   defaultItem: { w: number; h: number }; // Default size (default: { w: 1, h: 1 })
   onDragOver?: (e: DragEvent) => { w?: number; h?: number } | false | void;
+}
+```
+
+### TransferConfig
+
+Cross-grid transfer configuration (used inside `<GridTransferProvider>`):
+
+```ts
+interface TransferConfig {
+  gridId: string; // Unique grid identifier within GridTransferProvider
+  canAccept?: (item: LayoutItem, fromGridId: string) => boolean;
+  onTransferOut?: (
+    item: LayoutItem,
+    nextLayout: Layout,
+    toGridId: string
+  ) => void;
+  onTransferIn?: (
+    item: LayoutItem,
+    nextLayout: Layout,
+    fromGridId: string
+  ) => void;
 }
 ```
 

@@ -1,6 +1,7 @@
 import React, {
   useState,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -11,6 +12,7 @@ import React, {
 } from "react";
 
 import type {
+  Breakpoint,
   Layout,
   LayoutItem,
   DroppingPosition,
@@ -21,6 +23,7 @@ import type {
   DragConfig,
   ResizeConfig,
   DropConfig,
+  TransferConfig,
   PositionStrategy,
   Compactor,
   LayoutConstraint,
@@ -32,7 +35,12 @@ import {
   defaultResizeConfig,
   defaultDropConfig
 } from "../../core/types.js";
-import { bottom, cloneLayoutItem, withLayoutItem } from "../../core/layout.js";
+import {
+  bottom,
+  cloneLayout,
+  cloneLayoutItem,
+  withLayoutItem
+} from "../../core/layout.js";
 import {
   createHorizontalDragBase,
   moveWithoutMutation,
@@ -46,8 +54,25 @@ import { defaultPositionStrategy } from "../../core/position.js";
 import { defaultConstraints } from "../../core/constraints.js";
 import { devWarn, isDevelopment } from "../../core/dev.js";
 
-import { GridItem, type ResizeHandle } from "./GridItem.js";
+import {
+  GridItem,
+  getDragGrabInfo,
+  pointerOf,
+  type ResizeHandle
+} from "./GridItem.js";
 import { computeDropPosition } from "./dropMath.js";
+import {
+  GridTransferContext,
+  GridTransferOverlayContext,
+  type PreparedTransferDrop,
+  type RegisteredGridTarget
+} from "../context/GridTransferContext.js";
+import {
+  clampTransferredItem,
+  computeTransferCell,
+  computeTransferPlacement,
+  uniqueGhostId
+} from "../context/transferMath.js";
 import {
   cx,
   deepEqual,
@@ -57,7 +82,8 @@ import {
   sameCompactor,
   synchronizeLayoutWithChildren,
   useEvent,
-  useWarningScope
+  useWarningScope,
+  type PendingTransferSync
 } from "../utils.js";
 
 export interface GridLayoutProps {
@@ -68,6 +94,8 @@ export interface GridLayoutProps {
   dragConfig?: Partial<DragConfig>;
   resizeConfig?: Partial<ResizeConfig>;
   dropConfig?: Partial<DropConfig>;
+  /** Cross-grid transfer configuration (requires a `<GridTransferProvider>` ancestor). */
+  transferConfig?: TransferConfig;
   /** transformStrategy (default), absoluteStrategy or createScaledStrategy */
   positionStrategy?: PositionStrategy;
   /** verticalCompactor (default), horizontalCompactor or noCompactor */
@@ -102,8 +130,16 @@ export interface GridLayoutProps {
     | void;
 }
 
-/** Internal: a wrapper passes its warning scope so the grid warns once. */
-type CoreProps = GridLayoutProps & { warnScope: object };
+/** Internal: a wrapper passes its warning scope and optional responsive transfer sync hooks. */
+type CoreProps = GridLayoutProps & {
+  warnScope: object;
+  _transferBreakpoint?: Breakpoint;
+  _onTransferCacheSync?: (
+    kind: "in" | "out",
+    item: LayoutItem,
+    nextLayout: Layout
+  ) => void;
+};
 
 const noop = () => {};
 const layoutClassName = "react-grid-layout";
@@ -241,7 +277,10 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     onResizeStop: onResizeStopProp = noop,
     onDrop: onDropProp = noop,
     onDropDragOver: onDropDragOverProp = noop,
-    warnScope
+    transferConfig,
+    warnScope,
+    _transferBreakpoint,
+    _onTransferCacheSync
   } = props;
 
   const { cols, rowHeight, maxRows, margin, containerPadding, direction } =
@@ -325,6 +364,60 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   const [droppingPosition, setDroppingPosition] = useState<
     DroppingPosition | undefined
   >();
+  // Indexed access avoids Array.prototype[Symbol.iterator] overhead in bench:ops.
+  const transferGhostState = useState<LayoutItem | null>(null);
+  const transferGhost = transferGhostState[0];
+  const setTransferGhost = transferGhostState[1];
+  const overPeerState = useState(false);
+  const overPeer = overPeerState[0];
+  const setOverPeer = overPeerState[1];
+
+  const coordinator = useContext(GridTransferContext);
+  const hasTransferOverlay = useContext(GridTransferOverlayContext);
+  const registeredTargetRef = useRef<RegisteredGridTarget | null>(null);
+  const transferGhostRef = useRef<LayoutItem | null>(null);
+  const lastPreviewLayoutRef = useRef<Layout | null>(null);
+  const preHoverLayoutRef = useRef<Layout | null>(null);
+  const snapshotMetaRef = useRef<{
+    propsLayout: Layout;
+    children: React.ReactNode;
+    cols: number;
+    maxRows: number;
+    compactor: Compactor;
+  } | null>(null);
+  const previewMetaRef = useRef<{
+    propsLayout: Layout;
+    children: React.ReactNode;
+    cols: number;
+    maxRows: number;
+    compactor: Compactor;
+    preventCollision: boolean;
+    allowOverlap: boolean;
+    clampedItem: LayoutItem;
+  } | null>(null);
+  const lastHoverCacheRef = useRef<{
+    key: string;
+    snapshot: Layout;
+    cols: number;
+    maxRows: number;
+    compactor: Compactor;
+    preventCollision: boolean;
+    allowOverlap: boolean;
+    clampedItem: LayoutItem;
+  } | null>(null);
+  const overPeerRef = useRef(false);
+  const sourcePreDragLayoutRef = useRef<Layout | null>(null);
+  const sourcePreDragMetaRef = useRef<{
+    propsLayout: Layout;
+    children: React.ReactNode;
+    cols: number;
+    maxRows: number;
+    compactor: Compactor;
+  } | null>(null);
+  const dragTouchIdRef = useRef<number | undefined>(undefined);
+  const activeGestureIdRef = useRef<number | null>(null);
+  const pendingTransferInRef = useRef<LayoutItem | null>(null);
+  const pendingTransferOutRef = useRef<string | null>(null);
 
   const oldDragItemRef = useRef<LayoutItem | null>(null);
   const horizontalDragBaseRef = useRef<HorizontalDragBase | null>(null);
@@ -359,6 +452,518 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   useLayoutEffect(() => {
     onDropPropRef.current = onDropProp;
   });
+
+  const transferEnv = {
+    transferConfig,
+    coordinator,
+    geometry,
+    propsLayout,
+    children,
+    cols,
+    maxRows,
+    compactor,
+    preventCollision,
+    allowOverlap,
+    transformScale,
+    dragBounded: drag.bounded,
+    isDroppable,
+    droppingItemId: droppingItem.i,
+    onLayoutChange,
+    warnScope,
+    _transferBreakpoint,
+    _onTransferCacheSync
+  };
+  const transferEnvRef = useRef(transferEnv);
+  useLayoutEffect(() => {
+    transferEnvRef.current = transferEnv;
+  });
+
+  const canTransferItem = (item: LayoutItem): boolean => {
+    const env = transferEnvRef.current;
+    return Boolean(
+      env.transferConfig &&
+      env.transferConfig.gridId &&
+      env.coordinator &&
+      !(env.dragBounded && item.isBounded !== false)
+    );
+  };
+
+  const applyLayout = useCallback((next: Layout) => {
+    layoutRef.current = next;
+    layoutMapRef.current = indexById(next);
+    setLayout(next);
+  }, []);
+
+  const reconcileSnapshot = (
+    env: typeof transferEnv,
+    baseSnapshot: Layout,
+    prev: {
+      propsLayout: Layout;
+      children: React.ReactNode;
+      cols: number;
+      maxRows: number;
+      compactor: Compactor;
+    }
+  ): Layout => {
+    const layoutChanged = !deepEqual(
+      authoredLayout(env.propsLayout),
+      authoredLayout(prev.propsLayout)
+    );
+    const boundsChanged =
+      env.cols !== prev.cols || env.maxRows !== prev.maxRows;
+    const childrenChanged = !childrenEqual(env.children, prev.children);
+    const compactorChanged = !sameCompactor(env.compactor, prev.compactor);
+    if (
+      !layoutChanged &&
+      !boundsChanged &&
+      !childrenChanged &&
+      !compactorChanged
+    ) {
+      return baseSnapshot;
+    }
+    const base = layoutChanged
+      ? env.propsLayout
+      : boundsChanged
+        ? reboundLayout(
+            baseSnapshot,
+            env.propsLayout,
+            env.children,
+            env.cols,
+            env.maxRows
+          )
+        : baseSnapshot;
+    return synchronizeLayoutWithChildren(
+      base,
+      env.children,
+      env.cols,
+      env.compactor,
+      env.maxRows,
+      env.warnScope
+    );
+  };
+
+  const resetSourceTransfer = useCallback(() => {
+    if (overPeerRef.current) {
+      overPeerRef.current = false;
+      setOverPeer(false);
+      settledRef.current = null;
+    }
+    sourcePreDragLayoutRef.current = null;
+    sourcePreDragMetaRef.current = null;
+    dragTouchIdRef.current = undefined;
+    activeGestureIdRef.current = null;
+  }, [setOverPeer]);
+
+  const transferGridId = transferConfig?.gridId;
+  useEffect(() => {
+    if (!transferGridId) return;
+    if (!coordinator) {
+      devWarn(
+        warnScope,
+        "RGL_W019",
+        `ReactGridLayout: transferConfig (gridId=${JSON.stringify(transferGridId)}) ` +
+          "requires a <GridTransferProvider> ancestor. Cross-grid transfer is disabled."
+      );
+      return;
+    }
+
+    const resolveFreshSnapshot = (
+      env: typeof transferEnv,
+      baseSnapshot: Layout
+    ): Layout =>
+      reconcileSnapshot(
+        env,
+        baseSnapshot,
+        snapshotMetaRef.current ?? prevRef.current
+      );
+
+    const leaveTarget = () => {
+      const snapshot = preHoverLayoutRef.current;
+      const hadPreview =
+        transferGhostRef.current !== null ||
+        snapshot !== null ||
+        lastHoverCacheRef.current !== null;
+      lastHoverCacheRef.current = null;
+      transferGhostRef.current = null;
+      lastPreviewLayoutRef.current = null;
+      preHoverLayoutRef.current = null;
+      snapshotMetaRef.current = null;
+      previewMetaRef.current = null;
+      if (!hadPreview) return;
+      if (snapshot) {
+        applyLayout(snapshot);
+      }
+      setTransferGhost(null);
+    };
+
+    const target: RegisteredGridTarget = {
+      id: transferGridId,
+      get element() {
+        return gridContainerRef.current;
+      },
+      getRect: () => gridContainerRef.current?.getBoundingClientRect() ?? null,
+      canAccept: (item, fromGridId) =>
+        transferEnvRef.current.transferConfig?.canAccept?.(item, fromGridId) ??
+        true,
+      hasItem: itemId =>
+        (transferEnvRef.current.isDroppable &&
+          itemId === transferEnvRef.current.droppingItemId) ||
+        (itemId !== transferGhostRef.current?.i &&
+          layoutMapRef.current.has(itemId)),
+      isBusy: () =>
+        oldResizeItemRef.current !== null ||
+        oldDragItemRef.current !== null ||
+        droppingDOMNodeRef.current !== null ||
+        droppingIdRef.current !== null,
+      hover(item, clientX, clientY, draggedNode, event) {
+        const gridEl = gridContainerRef.current;
+        if (
+          !gridEl ||
+          oldResizeItemRef.current !== null ||
+          oldDragItemRef.current !== null ||
+          droppingDOMNodeRef.current !== null ||
+          droppingIdRef.current !== null
+        ) {
+          return;
+        }
+        const env = transferEnvRef.current;
+        const baseSnapshot = preHoverLayoutRef.current ?? layoutRef.current;
+        const snapshot = resolveFreshSnapshot(env, baseSnapshot);
+        const snapshotChanged = snapshot !== baseSnapshot;
+        if (snapshotChanged && snapshot.some(it => it.i === item.i)) {
+          if (transferGhostRef.current !== null) {
+            transferGhostRef.current = null;
+            lastPreviewLayoutRef.current = null;
+            preHoverLayoutRef.current = null;
+            snapshotMetaRef.current = null;
+            previewMetaRef.current = null;
+            lastHoverCacheRef.current = null;
+            applyLayout(snapshot);
+            setTransferGhost(null);
+          }
+          return;
+        }
+
+        const clamped = clampTransferredItem(item, env.cols, env.maxRows);
+        const { x, y } = computeTransferCell(
+          env.geometry,
+          gridEl,
+          draggedNode,
+          clientX,
+          clientY,
+          clamped.w,
+          clamped.h,
+          env.transformScale,
+          event
+        );
+        const hoverKey = `${x},${y},${clamped.w},${clamped.h}`;
+        const cache = lastHoverCacheRef.current;
+        if (
+          !snapshotChanged &&
+          cache !== null &&
+          cache.key === hoverKey &&
+          cache.snapshot === snapshot &&
+          cache.cols === env.cols &&
+          cache.maxRows === env.maxRows &&
+          cache.preventCollision === env.preventCollision &&
+          cache.allowOverlap === env.allowOverlap &&
+          sameCompactor(cache.compactor, env.compactor) &&
+          deepEqual(cache.clampedItem, clamped)
+        ) {
+          return;
+        }
+        lastHoverCacheRef.current = {
+          key: hoverKey,
+          snapshot,
+          cols: env.cols,
+          maxRows: env.maxRows,
+          compactor: env.compactor,
+          preventCollision: env.preventCollision,
+          allowOverlap: env.allowOverlap,
+          clampedItem: clamped
+        };
+
+        const ghostId = uniqueGhostId(snapshot, item.i);
+        const placed = computeTransferPlacement(
+          snapshot,
+          item,
+          ghostId,
+          x,
+          y,
+          env.cols,
+          env.maxRows,
+          env.compactor,
+          env.preventCollision,
+          env.allowOverlap,
+          true
+        );
+        if (!placed) {
+          if (transferGhostRef.current !== null) {
+            transferGhostRef.current = null;
+            lastPreviewLayoutRef.current = null;
+            preHoverLayoutRef.current = null;
+            snapshotMetaRef.current = null;
+            previewMetaRef.current = null;
+            applyLayout(snapshot);
+            setTransferGhost(null);
+          }
+          return;
+        }
+        // Only latch preHoverLayoutRef once a valid ghost is shown; otherwise
+        // prop updates during a blocked hover would be overwritten on leave.
+        if (!preHoverLayoutRef.current || snapshotChanged) {
+          preHoverLayoutRef.current = snapshot;
+          snapshotMetaRef.current = {
+            propsLayout: env.propsLayout,
+            children: env.children,
+            cols: env.cols,
+            maxRows: env.maxRows,
+            compactor: env.compactor
+          };
+        }
+        const currentMeta = {
+          propsLayout: env.propsLayout,
+          children: env.children,
+          cols: env.cols,
+          maxRows: env.maxRows,
+          compactor: env.compactor,
+          preventCollision: env.preventCollision,
+          allowOverlap: env.allowOverlap,
+          clampedItem: clamped
+        };
+        const prevGhost = transferGhostRef.current;
+        if (
+          prevGhost &&
+          prevGhost.i === placed.landed.i &&
+          prevGhost.x === placed.landed.x &&
+          prevGhost.y === placed.landed.y &&
+          prevGhost.w === placed.landed.w &&
+          prevGhost.h === placed.landed.h &&
+          samePositions(placed.layout, layoutRef.current)
+        ) {
+          lastPreviewLayoutRef.current = placed.layout;
+          previewMetaRef.current = currentMeta;
+          return;
+        }
+        transferGhostRef.current = placed.landed;
+        lastPreviewLayoutRef.current = placed.layout;
+        previewMetaRef.current = currentMeta;
+        // Close the effect gate before mutating layout so an unbatched legacy
+        // root never flushes notifyLayoutChange with the transient preview.
+        setTransferGhost(placed.landed);
+        applyLayout(placed.layout);
+      },
+      leave: leaveTarget,
+      clearSourceOverPeer() {
+        if (!overPeerRef.current) return;
+        overPeerRef.current = false;
+        setOverPeer(false);
+        settledRef.current = null;
+      },
+      prepareDrop(
+        item,
+        clientX,
+        clientY,
+        draggedNode,
+        event
+      ): PreparedTransferDrop | null {
+        const gridEl = gridContainerRef.current;
+        if (
+          !gridEl ||
+          oldResizeItemRef.current !== null ||
+          oldDragItemRef.current !== null ||
+          droppingDOMNodeRef.current !== null ||
+          droppingIdRef.current !== null
+        ) {
+          return null;
+        }
+        const env = transferEnvRef.current;
+        const ghost = transferGhostRef.current;
+        const preview = lastPreviewLayoutRef.current;
+        const previewMeta = previewMetaRef.current;
+        const clamped = clampTransferredItem(item, env.cols, env.maxRows);
+
+        const previewMatchesTarget =
+          ghost !== null &&
+          preview !== null &&
+          previewMeta !== null &&
+          deepEqual(previewMeta.clampedItem, clamped) &&
+          previewMeta.cols === env.cols &&
+          previewMeta.maxRows === env.maxRows &&
+          previewMeta.preventCollision === env.preventCollision &&
+          previewMeta.allowOverlap === env.allowOverlap &&
+          sameCompactor(previewMeta.compactor, env.compactor) &&
+          childrenEqual(previewMeta.children, env.children) &&
+          deepEqual(
+            authoredLayout(previewMeta.propsLayout),
+            authoredLayout(env.propsLayout)
+          );
+
+        let placedItem: LayoutItem;
+        let finalTargetLayout: Layout;
+        if (previewMatchesTarget) {
+          // Commit the exact previewed layout directly (swapping the unique
+          // ghost id for the clamped real item) so drop matches hover across
+          // all compactors.
+          placedItem = {
+            ...clamped,
+            i: item.i,
+            x: ghost.x,
+            y: ghost.y,
+            w: ghost.w,
+            h: ghost.h
+          };
+          finalTargetLayout = preview.map(it =>
+            it.i === ghost.i ? placedItem : it
+          );
+        } else {
+          const baseSnapshot = preHoverLayoutRef.current ?? layoutRef.current;
+          const snapshot = resolveFreshSnapshot(env, baseSnapshot);
+          if (snapshot.some(it => it.i === item.i)) return null;
+          const cell = computeTransferCell(
+            env.geometry,
+            gridEl,
+            draggedNode,
+            clientX,
+            clientY,
+            clamped.w,
+            clamped.h,
+            env.transformScale,
+            event
+          );
+          const placed = computeTransferPlacement(
+            snapshot,
+            item,
+            item.i,
+            cell.x,
+            cell.y,
+            env.cols,
+            env.maxRows,
+            env.compactor,
+            env.preventCollision,
+            env.allowOverlap,
+            false
+          );
+          if (!placed) return null;
+          placedItem = placed.landed;
+          finalTargetLayout = placed.layout;
+        }
+
+        const targetChanged = !sameLayout(
+          finalTargetLayout,
+          prevLayoutRef.current
+        );
+        const committedMeta = {
+          propsLayout: env.propsLayout,
+          children: env.children,
+          cols: env.cols,
+          maxRows: env.maxRows,
+          compactor: env.compactor
+        };
+        return {
+          targetGridId: transferGridId,
+          placedItem,
+          finalTargetLayout,
+          targetBreakpoint: env._transferBreakpoint,
+          commitState() {
+            prevLayoutRef.current = finalTargetLayout;
+            prevRef.current = committedMeta;
+            pendingTransferInRef.current = placedItem;
+            lastHoverCacheRef.current = null;
+            transferGhostRef.current = null;
+            lastPreviewLayoutRef.current = null;
+            preHoverLayoutRef.current = null;
+            snapshotMetaRef.current = null;
+            previewMetaRef.current = null;
+            applyLayout(finalTargetLayout);
+            setTransferGhost(null);
+            env._onTransferCacheSync?.("in", placedItem, finalTargetLayout);
+          },
+          fireTransferIn(fromGridId) {
+            env.transferConfig?.onTransferIn?.(
+              placedItem,
+              finalTargetLayout,
+              fromGridId
+            );
+          },
+          fireLayoutChange() {
+            if (targetChanged) {
+              env.onLayoutChange(finalTargetLayout);
+            }
+          }
+        };
+      }
+    };
+
+    registeredTargetRef.current = target;
+    const unregister = coordinator.register(transferGridId, target);
+    return () => {
+      unregister();
+      if (registeredTargetRef.current === target) {
+        registeredTargetRef.current = null;
+      }
+      leaveTarget();
+      resetSourceTransfer();
+    };
+  }, [
+    coordinator,
+    transferGridId,
+    warnScope,
+    applyLayout,
+    resetSourceTransfer,
+    setTransferGhost,
+    setOverPeer
+  ]);
+
+  useEffect(() => {
+    if (!transferGridId || !coordinator) return;
+    const boundedActive =
+      drag.bounded && oldDragItemRef.current?.isBounded !== false;
+    if (drag.enabled && !boundedActive) return;
+    const gid = activeGestureIdRef.current;
+    if (gid !== null) {
+      coordinator.cancel(transferGridId, gid);
+    }
+    resetSourceTransfer();
+    if (!drag.enabled && oldDragItemRef.current !== null) {
+      oldDragItemRef.current = null;
+      horizontalDragBaseRef.current = null;
+      activeDragRef.current = null;
+      setActiveDrag(null);
+    }
+  }, [
+    drag.enabled,
+    drag.bounded,
+    coordinator,
+    transferGridId,
+    resetSourceTransfer
+  ]);
+
+  // If the dragged child unmounts during an active cross-grid transfer while
+  // the source grid stays mounted, DraggableCore removes its listeners without
+  // calling onStop. Cancel the matching transfer gesture and clear drag state
+  // so the coordinator and target preview are released and layout sync resumes.
+  useEffect(() => {
+    const gid = activeGestureIdRef.current;
+    const draggedId = oldDragItemRef.current?.i;
+    if (gid === null || !draggedId || droppingIdRef.current === draggedId) {
+      return;
+    }
+    let stillPresent = false;
+    eachChild(children, key => {
+      if (key === draggedId) stillPresent = true;
+    });
+    if (stillPresent) return;
+    if (transferGridId && coordinator) {
+      coordinator.cancel(transferGridId, gid);
+    }
+    resetSourceTransfer();
+    settledRef.current = null;
+    oldDragItemRef.current = null;
+    horizontalDragBaseRef.current = null;
+    activeDragRef.current = null;
+    setActiveDrag(null);
+  }, [children, coordinator, transferGridId, resetSourceTransfer]);
 
   const move = useCallback(
     (from: Layout, item: LayoutItem, x: number, y: number) =>
@@ -397,7 +1002,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
   // Sync layout from props, children, bounds or compactor changes.
   useEffect(() => {
-    if (activeDrag || droppingDOMNode) return;
+    if (activeDrag || droppingDOMNode || transferGhost) return;
 
     const prev = prevRef.current;
     const layoutChanged = !deepEqual(
@@ -405,10 +1010,30 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       authoredLayout(prev.propsLayout)
     );
     const boundsChanged = cols !== prev.cols || maxRows !== prev.maxRows;
+    const childrenChanged = !childrenEqual(children, prev.children);
+    let pendingTransfer: PendingTransferSync | undefined;
+    const pendingIn = pendingTransferInRef.current;
+    const pendingOut = pendingTransferOutRef.current;
+    if (pendingIn !== null || pendingOut !== null) {
+      let hasIn = false;
+      let hasOut = false;
+      eachChild(children, key => {
+        if (pendingIn !== null && key === pendingIn.i) hasIn = true;
+        if (pendingOut !== null && key === pendingOut) hasOut = true;
+      });
+      if (pendingIn !== null && hasIn) pendingTransferInRef.current = null;
+      if (pendingOut !== null && !hasOut) pendingTransferOutRef.current = null;
+      if (pendingIn !== null || (pendingOut !== null && hasOut)) {
+        pendingTransfer = {
+          add: pendingIn,
+          removeId: hasOut ? pendingOut : null
+        };
+      }
+    }
     if (
       layoutChanged ||
       boundsChanged ||
-      !childrenEqual(children, prev.children) ||
+      childrenChanged ||
       !sameCompactor(compactor, prev.compactor)
     ) {
       const base = layoutChanged
@@ -422,7 +1047,9 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         cols,
         compactor,
         maxRows,
-        warnScope
+        warnScope,
+        false,
+        pendingTransfer
       );
       // Skip an identical result so controlled state cannot loop (#2210).
       if (!deepEqual(next, layout)) setLayout(next);
@@ -438,6 +1065,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     compactor,
     activeDrag,
     droppingDOMNode,
+    transferGhost,
     layout
   ]);
 
@@ -449,18 +1077,23 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     (next: Layout, hideDropping = false) => {
       if (sameLayout(next, prevLayoutRef.current)) return;
       prevLayoutRef.current = next;
-      onLayoutChange(
-        hideDropping ? next.filter(l => l.i !== droppingItem.i) : next
-      );
+      let publicLayout = hideDropping
+        ? next.filter(l => l.i !== droppingItem.i)
+        : next;
+      const activeGhostId = transferGhostRef.current?.i;
+      if (activeGhostId) {
+        publicLayout = publicLayout.filter(l => l.i !== activeGhostId);
+      }
+      onLayoutChange(publicLayout);
     },
     [onLayoutChange, droppingItem.i]
   );
 
   // Mid-gesture the only change is the transient placeholder (#2219).
   useEffect(() => {
-    if (activeDrag || droppingDOMNode) return;
+    if (activeDrag || droppingDOMNode || transferGhost) return;
     notifyLayoutChange(layout, true);
-  }, [layout, activeDrag, droppingDOMNode, notifyLayoutChange]);
+  }, [layout, activeDrag, droppingDOMNode, transferGhost, notifyLayoutChange]);
 
   const containerHeight = useMemo(() => {
     const rows = bottom(layout);
@@ -498,8 +1131,42 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     setActiveDrag(placeholder);
   };
 
+  const clearStalePendingTransfer = () => {
+    const scope = transferEnvRef.current.warnScope;
+    if (pendingTransferInRef.current) {
+      devWarn(
+        scope,
+        "RGL_W021",
+        `ReactGridLayout: transferred item ${JSON.stringify(pendingTransferInRef.current.i)} ` +
+          "was never added to children before the next gesture."
+      );
+      pendingTransferInRef.current = null;
+    }
+    if (pendingTransferOutRef.current) {
+      devWarn(
+        scope,
+        "RGL_W021",
+        `ReactGridLayout: transferred item ${JSON.stringify(pendingTransferOutRef.current)} ` +
+          "was never removed from children before the next gesture."
+      );
+      pendingTransferOutRef.current = null;
+    }
+  };
+
   const onDragStart = useCallback(
     (i: string, _x: number, _y: number, data: GridDragEvent) => {
+      if (
+        activeGestureIdRef.current !== null ||
+        transferGhostRef.current !== null
+      ) {
+        return;
+      }
+      if (
+        pendingTransferInRef.current !== null ||
+        pendingTransferOutRef.current !== null
+      ) {
+        clearStalePendingTransfer();
+      }
       const l = layoutMapRef.current.get(i);
       if (!l) return;
 
@@ -521,12 +1188,58 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       settledRef.current = null;
       oldDragItemRef.current = cloneLayoutItem(l);
       horizontalDragBaseRef.current = nextBase;
+
+      let startedGestureId: number | null = null;
+      if (
+        canTransferItem(l) &&
+        droppingIdRef.current !== i &&
+        oldResizeItemRef.current === null
+      ) {
+        const tEnv = transferEnvRef.current;
+        const lockedTouchId = getDragGrabInfo(data.node)?.touchId;
+        const ptr = pointerOf(data.e, lockedTouchId);
+        const gestureId = tEnv.coordinator!.start(
+          tEnv.transferConfig!.gridId,
+          registeredTargetRef.current,
+          l,
+          ptr?.clientX ?? 0,
+          ptr?.clientY ?? 0,
+          data.node
+        );
+        if (gestureId !== null) {
+          startedGestureId = gestureId;
+          activeGestureIdRef.current = gestureId;
+          sourcePreDragLayoutRef.current = layoutRef.current;
+          sourcePreDragMetaRef.current = prevRef.current;
+          dragTouchIdRef.current = lockedTouchId ?? ptr?.identifier;
+        }
+      }
+
       const startPlaceholder = { w: l.w, h: l.h, x: l.x, y: l.y, i };
       activeDragRef.current = startPlaceholder;
       setActiveDrag(startPlaceholder);
-      onDragStartProp(layoutRef.current, l, l, null, data.e, data.node);
+      try {
+        onDragStartProp(layoutRef.current, l, l, null, data.e, data.node);
+      } catch (err) {
+        if (startedGestureId !== null) {
+          const tEnv = transferEnvRef.current;
+          if (tEnv.transferConfig?.gridId) {
+            tEnv.coordinator?.cancel(
+              tEnv.transferConfig.gridId,
+              startedGestureId
+            );
+          }
+          resetSourceTransfer();
+        }
+        settledRef.current = null;
+        oldDragItemRef.current = null;
+        horizontalDragBaseRef.current = null;
+        activeDragRef.current = null;
+        setActiveDrag(null);
+        throw err;
+      }
     },
-    [onDragStartProp]
+    [onDragStartProp, resetSourceTransfer]
   );
 
   const resolveDragStep = (
@@ -560,6 +1273,12 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
   const onDrag = useEvent(
     (i: string, x: number, y: number, data: GridDragEvent) => {
+      if (
+        transferGhostRef.current !== null ||
+        oldDragItemRef.current?.i !== i
+      ) {
+        return;
+      }
       const currentLayout = layoutRef.current;
       const l =
         currentLayout === layout
@@ -568,6 +1287,41 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       if (!l) return;
       const { e, node } = data;
       const oldItem = oldDragItemRef.current;
+
+      // Cross-grid hit-test runs before the settled cache so hovering across a
+      // peer grid still updates target cells while source's clamped cell is constant.
+      const gestureId = activeGestureIdRef.current;
+      if (gestureId !== null && canTransferItem(l)) {
+        const ptr = pointerOf(e, dragTouchIdRef.current);
+        if (ptr) {
+          const isOver = coordinator!.move(
+            transferConfig!.gridId,
+            gestureId,
+            l,
+            ptr.clientX,
+            ptr.clientY,
+            node,
+            e
+          );
+          if (isOver) {
+            if (!overPeerRef.current) {
+              overPeerRef.current = true;
+              const preDrag = sourcePreDragLayoutRef.current;
+              if (preDrag && layoutRef.current !== preDrag) {
+                settledRef.current = null;
+                applyLayout(preDrag);
+              }
+              setOverPeer(true);
+            }
+            return;
+          }
+          if (overPeerRef.current) {
+            overPeerRef.current = false;
+            settledRef.current = null;
+            setOverPeer(false);
+          }
+        }
+      }
 
       // A repeat of the last event over an unchanged layout (a pointer moving
       // inside one cell) settles to the same state: report it, skip the rest.
@@ -604,6 +1358,12 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
   const onDragStop = useEvent(
     (i: string, x: number, y: number, data: GridDragEvent) => {
+      if (
+        transferGhostRef.current !== null ||
+        oldDragItemRef.current?.i !== i
+      ) {
+        return;
+      }
       const oldItem = oldDragItemRef.current;
       const currentLayout = layoutRef.current;
       const l =
@@ -611,6 +1371,167 @@ function GridLayoutCore(props: CoreProps): ReactElement {
           ? layoutMapRef.current.get(i)
           : currentLayout.find(it => it.i === i);
       if (!oldItem || !l) return;
+
+      const gestureId = activeGestureIdRef.current;
+      if (gestureId !== null && canTransferItem(l)) {
+        const gridId = transferConfig!.gridId;
+        const coord = coordinator!;
+        const revertSource = () => {
+          const preDrag = sourcePreDragLayoutRef.current ?? currentLayout;
+          settledRef.current = null;
+          oldDragItemRef.current = null;
+          horizontalDragBaseRef.current = null;
+          activeDragRef.current = null;
+          overPeerRef.current = false;
+          sourcePreDragLayoutRef.current = null;
+          sourcePreDragMetaRef.current = null;
+          dragTouchIdRef.current = undefined;
+          activeGestureIdRef.current = null;
+          applyLayout(preDrag);
+          setOverPeer(false);
+          setActiveDrag(null);
+          onDragStopProp(preDrag, oldItem, oldItem, null, data.e, data.node);
+        };
+
+        if (data.e.type === "touchcancel") {
+          coord.cancel(gridId, gestureId);
+          revertSource();
+          return;
+        }
+
+        const ptr = pointerOf(data.e, dragTouchIdRef.current);
+        const wasOverPeer = overPeerRef.current;
+        let prepared: PreparedTransferDrop | null = null;
+        let finalSourceLayout: Layout | null = null;
+        try {
+          if (ptr) {
+            const preDrag = sourcePreDragLayoutRef.current ?? currentLayout;
+            const reconciledSource = reconcileSnapshot(
+              transferEnvRef.current,
+              preDrag,
+              sourcePreDragMetaRef.current ?? prevRef.current
+            );
+            const currentItem = reconciledSource.find(li => li.i === i);
+            if (currentItem && canTransferItem(currentItem)) {
+              prepared = coord.prepareDrop(
+                gridId,
+                gestureId,
+                currentItem,
+                ptr.clientX,
+                ptr.clientY,
+                data.node,
+                data.e
+              );
+              if (prepared) {
+                finalSourceLayout = compactor.compact(
+                  cloneLayout(reconciledSource.filter(li => li.i !== i)),
+                  cols
+                );
+              }
+            } else if (wasOverPeer) {
+              coord.cancel(gridId, gestureId);
+            }
+          } else if (wasOverPeer) {
+            coord.cancel(gridId, gestureId);
+          }
+        } catch (err) {
+          coord.cancel(gridId, gestureId);
+          coord.finish(gridId, gestureId);
+          revertSource();
+          throw err;
+        }
+
+        if (!prepared || !finalSourceLayout) {
+          coord.finish(gridId, gestureId);
+          if (wasOverPeer) {
+            revertSource();
+            return;
+          }
+          sourcePreDragLayoutRef.current = null;
+          sourcePreDragMetaRef.current = null;
+          dragTouchIdRef.current = undefined;
+          activeGestureIdRef.current = null;
+        } else {
+          const sourceChanged = !sameLayout(
+            finalSourceLayout,
+            prevLayoutRef.current
+          );
+          prevLayoutRef.current = finalSourceLayout;
+          prevRef.current = { propsLayout, children, cols, maxRows, compactor };
+          pendingTransferOutRef.current = i;
+          settledRef.current = null;
+          oldDragItemRef.current = null;
+          horizontalDragBaseRef.current = null;
+          activeDragRef.current = null;
+          overPeerRef.current = false;
+          sourcePreDragLayoutRef.current = null;
+          sourcePreDragMetaRef.current = null;
+          dragTouchIdRef.current = undefined;
+          activeGestureIdRef.current = null;
+
+          // Commit state on both grids (setLayout before gate setters so
+          // unbatched legacy roots never flush stale passive notifications),
+          // then sync ResponsiveGridLayout's layoutsRef before user callbacks.
+          prepared.commitState();
+          applyLayout(finalSourceLayout);
+          setOverPeer(false);
+          setActiveDrag(null);
+          _onTransferCacheSync?.("out", oldItem, finalSourceLayout);
+          coord.finish(gridId, gestureId);
+
+          // Deliver every ownership and layout notification in documented
+          // order even if an earlier user callback throws, then rethrow the
+          // first error.
+          let firstError: unknown;
+          let hasError = false;
+          const runStep = (fn: () => void) => {
+            try {
+              fn();
+            } catch (err) {
+              if (!hasError) {
+                hasError = true;
+                firstError = err;
+              }
+            }
+          };
+          runStep(() =>
+            coord.fireOnTransfer({
+              item: prepared.placedItem,
+              previousItem: oldItem,
+              fromGridId: gridId,
+              toGridId: prepared.targetGridId,
+              sourceLayout: finalSourceLayout,
+              targetLayout: prepared.finalTargetLayout,
+              sourceBreakpoint: _transferBreakpoint,
+              targetBreakpoint: prepared.targetBreakpoint
+            })
+          );
+          runStep(() => prepared.fireTransferIn(gridId));
+          runStep(() =>
+            transferConfig!.onTransferOut?.(
+              prepared.placedItem,
+              finalSourceLayout,
+              prepared.targetGridId
+            )
+          );
+          runStep(() =>
+            onDragStopProp(
+              finalSourceLayout,
+              oldItem,
+              null,
+              null,
+              data.e,
+              data.node
+            )
+          );
+          runStep(() => prepared.fireLayoutChange());
+          if (sourceChanged) {
+            runStep(() => onLayoutChange(finalSourceLayout));
+          }
+          if (hasError) throw firstError;
+          return;
+        }
+      }
 
       const { compacted: finalLayout, moved } = resolveDragStep(
         currentLayout,
@@ -625,6 +1546,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       oldDragItemRef.current = null;
       horizontalDragBaseRef.current = null;
       activeDragRef.current = null;
+      resetSourceTransfer();
       setActiveDrag(null);
       setLayout(finalLayout);
       notifyLayoutChange(finalLayout);
@@ -633,6 +1555,18 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
   const onResizeStart = useCallback(
     (i: string, _w: number, _h: number, data: GridResizeEvent) => {
+      if (
+        pendingTransferInRef.current !== null ||
+        pendingTransferOutRef.current !== null
+      ) {
+        clearStalePendingTransfer();
+      }
+      if (
+        transferGhostRef.current !== null ||
+        activeGestureIdRef.current !== null
+      ) {
+        return;
+      }
       if (
         data.e.type === "keydown" &&
         (oldDragItemRef.current !== null ||
@@ -655,7 +1589,11 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
   const onResize = useEvent(
     (i: string, w: number, h: number, data: GridResizeEvent) => {
-      if (data.e.type === "keydown" && oldResizeItemRef.current?.i !== i) {
+      if (
+        transferGhostRef.current !== null ||
+        activeGestureIdRef.current !== null ||
+        oldResizeItemRef.current?.i !== i
+      ) {
         return;
       }
       const currentLayout = layoutRef.current;
@@ -739,7 +1677,11 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
   const onResizeStop = useEvent(
     (i: string, _w: number, _h: number, data: GridResizeEvent) => {
-      if (data.e.type === "keydown" && oldResizeItemRef.current?.i !== i) {
+      if (
+        transferGhostRef.current !== null ||
+        activeGestureIdRef.current !== null ||
+        oldResizeItemRef.current?.i !== i
+      ) {
         return;
       }
       const finalLayout = compactor.compact(layoutRef.current, cols);
@@ -779,6 +1721,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     xy: { x: number; y: number },
     hasPlaceholder: boolean
   ) => {
+    if (transferGhostRef.current !== null) return;
     // Move the dropping item to the hovered cell the way a drag does, so it
     // pushes the items it lands on (#2313), and keep its layout entry on the
     // latest cell so commitDrop/onDrop reads it (#2284). The compactor writes
@@ -854,6 +1797,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   /** Find the placed item, clear the placeholder, fire onDrop. */
   const commitDrop = useCallback(
     (nativeEvent: Event) => {
+      if (transferGhostRef.current !== null) return;
       const current = layoutRef.current;
       const activeId = droppingIdRef.current ?? droppingItem.i;
       const item = current.find(l => l.i === activeId);
@@ -894,6 +1838,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   const handleDragOver = (e: ReactDragEvent): void | false => {
     e.preventDefault();
     e.stopPropagation();
+    if (transferGhostRef.current !== null) return false;
 
     const target = e.nativeEvent.target as HTMLElement | null;
     if (isFirefox && !target?.classList.contains(layoutClassName)) return false;
@@ -1020,6 +1965,16 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
     const draggable = l.isDraggable ?? (!l.static && drag.enabled);
     const resizable = l.isResizable ?? (!l.static && resize.enabled);
+    const isBounded = draggable && drag.bounded && l.isBounded !== false;
+    const isActiveDragged = activeDrag !== null && activeDrag.i === l.i;
+    const suppressEdgeScroll = overPeer && isActiveDragged ? true : undefined;
+    const hideForOverlay =
+      isActiveDragged &&
+      hasTransferOverlay &&
+      Boolean(transferGridId) &&
+      coordinator?.isSessionOwner(transferGridId!, activeGestureIdRef.current)
+        ? true
+        : undefined;
 
     return (
       <GridItem
@@ -1045,7 +2000,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         onResizeStop={onResizeStop}
         isDraggable={draggable}
         isResizable={resizable}
-        isBounded={draggable && drag.bounded && l.isBounded !== false}
+        isBounded={isBounded}
         allowMobileScroll={drag.allowMobileScroll}
         dragEnableUserSelectHack={drag.enableUserSelectHack}
         resizeEnableUserSelectHack={resize.enableUserSelectHack}
@@ -1059,6 +2014,8 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         constraints={constraints}
         layoutItem={l}
         layout={layout}
+        suppressEdgeScroll={suppressEdgeScroll}
+        hideForOverlay={hideForOverlay}
       >
         {child}
       </GridItem>
@@ -1076,6 +2033,8 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     [innerRef]
   );
 
+  const placeholderItem = activeDrag && !overPeer ? activeDrag : transferGhost;
+
   return (
     <div
       ref={setGridRef}
@@ -1091,14 +2050,14 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         React.isValidElement(child) ? processGridItem(child) : null
       )}
       {isDroppable && droppingDOMNode && processGridItem(droppingDOMNode, true)}
-      {activeDrag && (
+      {placeholderItem && (
         <GridItem
           {...geometry}
-          i={activeDrag.i}
-          x={activeDrag.x}
-          y={activeDrag.y}
-          w={activeDrag.w}
-          h={activeDrag.h}
+          i={placeholderItem.i}
+          x={placeholderItem.x}
+          y={placeholderItem.y}
+          w={placeholderItem.w}
+          h={placeholderItem.h}
           className={cx(
             "react-grid-placeholder",
             resizing && "placeholder-resizing"

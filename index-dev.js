@@ -13,6 +13,10 @@ module.exports.Responsive = ResponsiveGridLayout;
 module.exports.ResponsiveGridLayout = ResponsiveGridLayout;
 module.exports.useContainerWidth =
   require("./src/react/hooks/useContainerWidth").useContainerWidth;
+module.exports.GridTransferProvider =
+  require("./src/react/context/GridTransferProvider").GridTransferProvider;
+module.exports.pickTarget =
+  require("./src/react/context/pickTarget").pickTarget;
 
 Object.assign(module.exports, require("./src/core/constraints"));
 Object.assign(module.exports, require("./src/core/compactors"));
