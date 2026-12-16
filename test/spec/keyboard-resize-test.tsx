@@ -572,4 +572,62 @@ describe("keyboard-accessible resize handles (#1907)", () => {
     expect(onLayoutChange).toHaveBeenCalledTimes(1);
     geometry.uninstall();
   });
+
+  it("allows keyboard resize after a same-tick dragEnter, dragOver, and dragLeave", () => {
+    const onResizeStart = jest.fn();
+    const onResizeStop = jest.fn();
+    const { container } = renderGrid([{ i: "a", x: 0, y: 0, w: 2, h: 2 }], {
+      compactor: noCompactor,
+      dropEnabled: true,
+      onResizeStart,
+      onResizeStop
+    });
+    const geometry = installGridGeometry(container, {
+      width: 1200,
+      height: 600
+    });
+    const grid = container.querySelector(".react-grid-layout") as HTMLElement;
+    const handle = container.querySelector(
+      ".react-resizable-handle-se"
+    ) as HTMLElement;
+
+    act(() => {
+      fireEvent.dragEnter(grid, { clientX: 50, clientY: 350 });
+      fireEvent.dragOver(grid, { clientX: 50, clientY: 350 });
+      fireEvent.dragLeave(grid, { clientX: 50, clientY: 350 });
+    });
+
+    act(() => {
+      fireEvent.keyDown(handle, { key: "ArrowRight" });
+    });
+    expect(onResizeStart).toHaveBeenCalledTimes(1);
+    expect(onResizeStop).toHaveBeenCalledTimes(1);
+    expect(onResizeStop.mock.calls[0][2]).toMatchObject({ w: 3, h: 2 });
+    geometry.uninstall();
+  });
+
+  it("does not reserve __dropping-elem__ when dropConfig is disabled", () => {
+    const onResizeStop = jest.fn();
+    const { container } = renderGrid(
+      [
+        { i: "__dropping-elem__", x: 0, y: 0, w: 2, h: 2 },
+        { i: "a", x: 4, y: 0, w: 2, h: 2 }
+      ],
+      { compactor: noCompactor, onResizeStop }
+    );
+    const geometry = installGridGeometry(container, {
+      width: 1200,
+      height: 600
+    });
+    const handleA = container.querySelector(
+      '[data-id="a"] .react-resizable-handle-se'
+    ) as HTMLElement;
+
+    act(() => {
+      fireEvent.keyDown(handleA, { key: "ArrowRight" });
+    });
+    expect(onResizeStop).toHaveBeenCalledTimes(1);
+    expect(onResizeStop.mock.calls[0][2]).toMatchObject({ i: "a", w: 3 });
+    geometry.uninstall();
+  });
 });

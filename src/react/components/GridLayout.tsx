@@ -360,8 +360,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   droppingPositionRef.current = droppingPosition;
   const droppingDOMNodeRef = useRef(droppingDOMNode);
   droppingDOMNodeRef.current = droppingDOMNode;
-  const droppingItemIdRef = useRef(droppingItem.i);
-  droppingItemIdRef.current = droppingItem.i;
+  const droppingIdRef = useRef<string | null>(null);
   const onDropPropRef = useRef(onDropProp);
   useLayoutEffect(() => {
     onDropPropRef.current = onDropProp;
@@ -581,7 +580,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         (oldDragItemRef.current !== null ||
           oldResizeItemRef.current !== null ||
           droppingDOMNodeRef.current !== null ||
-          layoutRef.current.some(item => item.i === droppingItemIdRef.current))
+          droppingIdRef.current !== null)
       ) {
         return;
       }
@@ -738,6 +737,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     };
 
     if (!hasPlaceholder) {
+      droppingIdRef.current = item.i;
       setDroppingDOMNode(<div key={item.i} />);
       setDroppingPosition(position);
       // Drop a stale placeholder a batched setLayout may have left behind
@@ -751,7 +751,11 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         static: false,
         isDraggable: true
       });
-      setLayout(moveToHoveredCell([...base, entry]));
+      const next = moveToHoveredCell([...base, entry]);
+      // Sync layoutRef now, matching removeDroppingPlaceholder, so a fast
+      // dragLeave before React renders can find and remove this entry.
+      layoutRef.current = next;
+      setLayout(next);
       return;
     }
     const last = droppingPositionRef.current;
@@ -763,10 +767,11 @@ function GridLayoutCore(props: CoreProps): ReactElement {
 
   const removeDroppingPlaceholder = useCallback(() => {
     // Idempotent: with nothing to remove it only resets the drop state (#2210).
+    const activeId = droppingIdRef.current ?? droppingItem.i;
     const current = layoutRef.current;
-    if (current.some(l => l.i === droppingItem.i)) {
+    if (current.some(l => l.i === activeId)) {
       const next = compactor.compact(
-        current.filter(l => l.i !== droppingItem.i),
+        current.filter(l => l.i !== activeId),
         cols
       );
       // Sync the refs now, not on the next render: an onDrag from the dropping
@@ -776,9 +781,10 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       layoutMapRef.current = indexById(next);
       setLayout(next);
     }
-    if (oldDragItemRef.current?.i === droppingItem.i) {
+    if (oldDragItemRef.current?.i === activeId) {
       oldDragItemRef.current = null;
     }
+    droppingIdRef.current = null;
     setDroppingDOMNode(null);
     activeDragRef.current = null;
     setActiveDrag(null);
@@ -789,7 +795,8 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   const commitDrop = useCallback(
     (nativeEvent: Event) => {
       const current = layoutRef.current;
-      const item = current.find(l => l.i === droppingItem.i);
+      const activeId = droppingIdRef.current ?? droppingItem.i;
+      const item = current.find(l => l.i === activeId);
       removeDroppingPlaceholder();
       onDropPropRef.current(current, item, nativeEvent);
     },
