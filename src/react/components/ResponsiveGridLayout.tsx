@@ -145,6 +145,7 @@ function ResponsiveGridLayoutInner<B extends Breakpoint = string>(
   const layoutsRef = useRef(layouts);
   const pendingTransferInRef = useRef<LayoutItem | null>(null);
   const pendingTransferOutRef = useRef<string | null>(null);
+  const transferredInIdsRef = useRef<Set<string>>(new Set());
 
   const resolvePendingTransfer = (
     kids: React.ReactNode
@@ -270,10 +271,12 @@ function ResponsiveGridLayoutInner<B extends Breakpoint = string>(
         compactor,
         colsConfig
       );
-      if (generated && pendingTransfer?.add != null) {
-        const pendingId = pendingTransfer.add.i;
+      if (generated && transferredInIdsRef.current.size > 0) {
+        const transferredIds = transferredInIdsRef.current;
         baseLayout = baseLayout.map(it =>
-          it.i === pendingId ? clampTransferredItem(it, newCols, maxRows) : it
+          transferredIds.has(it.i)
+            ? clampTransferredItem(it, newCols, maxRows)
+            : it
         );
       }
       const newLayout = synchronizeLayoutWithChildren(
@@ -349,8 +352,10 @@ function ResponsiveGridLayoutInner<B extends Breakpoint = string>(
     (kind: "in" | "out", item: LayoutItem, nextLayout: Layout) => {
       if (kind === "out") {
         pendingTransferOutRef.current = item.i;
+        transferredInIdsRef.current.delete(item.i);
       } else {
         pendingTransferInRef.current = item;
+        transferredInIdsRef.current.add(item.i);
       }
       const synced: Record<string, Layout> = {};
       for (const [bp, bpLayout] of Object.entries(

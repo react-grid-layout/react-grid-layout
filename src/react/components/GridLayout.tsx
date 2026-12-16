@@ -393,6 +393,9 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     compactor: Compactor;
     preventCollision: boolean;
     allowOverlap: boolean;
+    itemW: number;
+    itemH: number;
+    itemStatic: boolean;
   } | null>(null);
   const lastHoverCacheRef = useRef<{
     key: string;
@@ -724,7 +727,10 @@ function GridLayoutCore(props: CoreProps): ReactElement {
           maxRows: env.maxRows,
           compactor: env.compactor,
           preventCollision: env.preventCollision,
-          allowOverlap: env.allowOverlap
+          allowOverlap: env.allowOverlap,
+          itemW: clamped.w,
+          itemH: clamped.h,
+          itemStatic: Boolean(clamped.static)
         };
         const prevGhost = transferGhostRef.current;
         if (
@@ -782,6 +788,9 @@ function GridLayoutCore(props: CoreProps): ReactElement {
           ghost !== null &&
           preview !== null &&
           previewMeta !== null &&
+          previewMeta.itemW === clamped.w &&
+          previewMeta.itemH === clamped.h &&
+          previewMeta.itemStatic === Boolean(clamped.static) &&
           previewMeta.cols === env.cols &&
           previewMeta.maxRows === env.maxRows &&
           previewMeta.preventCollision === env.preventCollision &&
