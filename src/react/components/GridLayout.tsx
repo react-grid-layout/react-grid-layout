@@ -490,6 +490,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       settledRef.current = null;
     }
     activeDragRef.current = placeholder;
+    layoutRef.current = compacted;
     setLayout(compacted);
     setActiveDrag(placeholder);
   };
@@ -661,7 +662,10 @@ function GridLayoutCore(props: CoreProps): ReactElement {
   const onResizeStop = useEvent(
     (i: string, _w: number, _h: number, data: GridResizeEvent) => {
       const finalLayout = compactor.compact(layoutRef.current, cols);
-      const l = layoutMapRef.current.get(i) ?? null;
+      const l =
+        (layoutRef.current === layout
+          ? layoutMapRef.current.get(i)
+          : finalLayout.find(it => it.i === i)) ?? null;
       onResizeStopProp(
         finalLayout,
         oldResizeItemRef.current,

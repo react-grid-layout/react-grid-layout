@@ -130,6 +130,31 @@ const UNITLESS = new Set([
 const NO_LAYOUT: Layout = [];
 const ZERO_POSITION: Position = { top: 0, left: 0, width: 0, height: 0 };
 const asEvent = (e: unknown) => e as Event;
+const HANDLE_LABELS: Record<ResizeHandleAxis, string> = {
+  n: "Resize north",
+  s: "Resize south",
+  e: "Resize east",
+  w: "Resize west",
+  ne: "Resize northeast",
+  nw: "Resize northwest",
+  se: "Resize southeast",
+  sw: "Resize southwest"
+};
+
+function resizeKeyDelta(
+  key: string,
+  axis: ResizeHandleAxis
+): [dw: number, dh: number] {
+  if (key === "ArrowRight")
+    return [axis.includes("e") ? 1 : axis.includes("w") ? -1 : 0, 0];
+  if (key === "ArrowLeft")
+    return [axis.includes("e") ? -1 : axis.includes("w") ? 1 : 0, 0];
+  if (key === "ArrowDown")
+    return [0, axis.includes("s") ? 1 : axis.includes("n") ? -1 : 0];
+  if (key === "ArrowUp")
+    return [0, axis.includes("s") ? -1 : axis.includes("n") ? 1 : 0];
+  return [0, 0];
+}
 
 /**
  * Where the drag pointer is: the mouse event itself, or the touch DraggableCore
@@ -515,6 +540,75 @@ function GridItemInner(props: GridItemProps): ReactElement {
     [isResizable, props.resizeEnableUserSelectHack]
   );
 
+  const onResizeKeyDown = (
+    e: React.KeyboardEvent<HTMLElement>,
+    axis: ResizeHandleAxis
+  ) => {
+    if (
+      !isResizable ||
+      e.defaultPrevented ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey
+    )
+      return;
+    const [dw, dh] = resizeKeyDelta(e.key, axis);
+    if (dw === 0 && dh === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const node = e.currentTarget;
+    const { w: newW, h: newH } = applySizeConstraints(
+      constraints,
+      layoutItem,
+      w + dw,
+      h + dh,
+      axis,
+      constraintContext(node)
+    );
+    if (newW === w && newH === h) return;
+
+    const nextPos = calcGridItemPosition(props, x, y, newW, newH);
+    const data: GridResizeEvent = {
+      e: e.nativeEvent ?? asEvent(e),
+      node,
+      size: { width: nextPos.width, height: nextPos.height },
+      handle: axis
+    };
+    props.onResizeStart?.(i, w, h, data);
+    props.onResize?.(i, newW, newH, data);
+    props.onResizeStop?.(i, newW, newH, data);
+  };
+
+  const renderDefaultHandle = (
+    axis: ResizeHandleAxis,
+    ref: React.Ref<HTMLElement>
+  ) => {
+    const verticalOnly = axis === "n" || axis === "s";
+    const maxVal = verticalOnly ? maxH : maxW;
+    return (
+      <span
+        ref={ref}
+        className={`react-resizable-handle react-resizable-handle-${axis}`}
+        tabIndex={0}
+        role="slider"
+        aria-label={HANDLE_LABELS[axis]}
+        aria-orientation={
+          verticalOnly
+            ? "vertical"
+            : axis === "e" || axis === "w"
+              ? "horizontal"
+              : undefined
+        }
+        aria-valuemin={verticalOnly ? minH : minW}
+        aria-valuemax={Number.isFinite(maxVal) ? maxVal : undefined}
+        aria-valuenow={verticalOnly ? h : w}
+        aria-valuetext={`${w} by ${h}`}
+        onKeyDown={e => onResizeKeyDown(e, axis)}
+      />
+    );
+  };
+
   const child = React.Children.only(children);
   const childProps = child.props as {
     className?: string;
@@ -552,7 +646,10 @@ function GridItemInner(props: GridItemProps): ReactElement {
         transformScale={transformScale}
         resizeHandles={props.resizeHandles as ResizeHandleAxis[] | undefined}
         handle={
-          props.resizeHandle as React.ComponentProps<typeof Resizable>["handle"]
+          (props.resizeHandle ??
+            (isResizable
+              ? renderDefaultHandle
+              : undefined)) as React.ComponentProps<typeof Resizable>["handle"]
         }
       >
         {React.cloneElement(child, {
