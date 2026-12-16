@@ -1,4 +1,7 @@
-import { indexable } from "../../src/core/compaction/cellIndex";
+import {
+  MIN_INDEXED_ITEMS,
+  indexable
+} from "../../src/core/compaction/cellIndex";
 import { classicCompactor } from "../../src/core/compaction/classic";
 import type { LayoutItem } from "../../src/core/types";
 import { HORIZONTAL, VERTICAL } from "../../src/core/geometry/axis";
@@ -59,7 +62,7 @@ describe("classic compaction on the indexed path", () => {
     };
     const int = (n: number) => Math.floor(random() * n);
     const cols = 1 + int(12);
-    const n = 1 + int(random() < 0.2 ? 100 : 40);
+    const n = MIN_INDEXED_ITEMS + int(random() < 0.2 ? 70 : 20);
     const statics = random() < 0.4 ? 0 : random() * 0.25;
     const tall = random() < 0.25;
     const layout = Array.from({ length: n }, (_, index) => {
@@ -111,6 +114,18 @@ function countMapLookups<T>(run: () => T): { result: T; lookups: number } {
 }
 
 describe("classic compaction index gate", () => {
+  it("keeps grids under the minimum size on the scan path", () => {
+    const layout = Array.from({ length: MIN_INDEXED_ITEMS }, (_, k) => ({
+      i: String(k),
+      x: k % 12,
+      y: Math.floor(k / 12),
+      w: 1,
+      h: 1
+    }));
+    expect(indexable(layout.slice(1), 12)).toBe(false);
+    expect(indexable(layout, 12)).toBe(true);
+  });
+
   it.each([VERTICAL, HORIZONTAL])(
     "keeps repeated-id integer layouts on the scan path ($pos)",
     axis => {
@@ -203,7 +218,15 @@ describe("classic compaction index gate", () => {
     const args = {
       layout: [
         { i: "static", x: 0, y: 1_000_000_000, w: 1, h: 1, static: true },
-        { i: "far", x: 1, y: 1_000_000_000, w: 1, h: 1 }
+        { i: "far", x: 1, y: 1_000_000_000, w: 1, h: 1 },
+        // Padding so the layout clears the index's minimum size.
+        ...Array.from({ length: MIN_INDEXED_ITEMS }, (_, k) => ({
+          i: `pad${k}`,
+          x: 1,
+          y: 1_000_000_001 + k,
+          w: 1,
+          h: 1
+        }))
       ],
       cols: 2
     };

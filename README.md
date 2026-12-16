@@ -679,6 +679,9 @@ interface ReactGridLayoutProps {
   autoSize?: boolean; // Auto-size container height (default: true)
   className?: string;
   style?: React.CSSProperties;
+  placeholderProps?: React.AriaAttributes & {
+    [key: `data-${string}`]: string | number | undefined;
+  }; // data-* and ARIA attributes for the drag placeholder
   innerRef?: React.Ref<HTMLDivElement>;
 
   // Callbacks

@@ -31,7 +31,8 @@ const px = (value: string): number => Number.parseFloat(value) || 0;
 /**
  * The node's content-box width, the box ResizeObserver reports as
  * `contentRect.width`. The computed `width` is preferred: it is fractional and
- * ignores CSS transforms, so a scaled grid measures its true layout width. The
+ * ignores CSS transforms, so a scaled grid measures its true layout width. A
+ * border-box node reports padding and border inside it, so those come off. The
  * `clientWidth` fallback is only approximate (already rounded).
  */
 function getContentWidth(node: HTMLElement): number {
@@ -39,12 +40,14 @@ function getContentWidth(node: HTMLElement): number {
     return node.clientWidth;
   }
   const style = globalThis.getComputedStyle(node);
+  const padding = px(style.paddingLeft) + px(style.paddingRight);
   const computed = Number.parseFloat(style.width);
-  if (Number.isFinite(computed)) return Math.max(0, computed);
-  return Math.max(
-    0,
-    node.clientWidth - px(style.paddingLeft) - px(style.paddingRight)
-  );
+  if (Number.isFinite(computed)) {
+    const border = px(style.borderLeftWidth) + px(style.borderRightWidth);
+    const chrome = style.boxSizing === "border-box" ? padding + border : 0;
+    return Math.max(0, computed - chrome);
+  }
+  return Math.max(0, node.clientWidth - padding);
 }
 
 export function useContainerWidth({

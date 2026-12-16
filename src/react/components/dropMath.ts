@@ -44,30 +44,25 @@ export function computeDropPosition(
   const itemWidth = calcGridItemWHPx(droppingItem.w, colWidth, margin[0]);
   const itemHeight = calcGridItemWHPx(droppingItem.h, rowHeight, margin[1]);
 
-  // The grid's own scroll offset is not in getBoundingClientRect (#2143).
+  // Grid coordinates: the pointer offset is on screen, so unscale it. The
+  // grid's own scroll offset is not in getBoundingClientRect (#2143).
   const left = Math.max(
     0,
-    clientX -
-      gridRect.left +
+    (clientX - gridRect.left) / transformScale +
       (gridElement.scrollLeft ?? 0) +
       dragOffsetX -
       itemWidth / 2
   );
   const top = Math.max(
     0,
-    clientY -
-      gridRect.top +
+    (clientY - gridRect.top) / transformScale +
       (gridElement.scrollTop ?? 0) +
       dragOffsetY -
       itemHeight / 2
   );
 
   return {
-    newDroppingPosition: {
-      left: left / transformScale,
-      top: top / transformScale,
-      e: event
-    },
+    newDroppingPosition: { left, top, e: event },
     calculatedXY: calcXY(
       positionParams,
       top,

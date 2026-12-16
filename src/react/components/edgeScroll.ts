@@ -1,7 +1,7 @@
 /**
- * Auto-scroll the nearest scrollable ancestor while a drag pointer nears its
- * edge (#2232). One rAF loop per drag: feed() on every move, stop() on drag
- * stop or unmount.
+ * Auto-scroll the nearest scrollable ancestor on each axis while a drag pointer
+ * nears its edge (#2232). One rAF loop per drag: feed() on every move, stop()
+ * on drag stop, unmount, or the cancel of the dragging touch.
  */
 
 export interface EdgeScrollController {
@@ -12,13 +12,19 @@ export interface EdgeScrollController {
 const EDGE_THRESHOLD = 50;
 const SCROLL_STEP = 12;
 
-function getNearestScrollable(node: HTMLElement | null): HTMLElement | null {
+const scrolls = (overflow: string) =>
+  overflow === "auto" || overflow === "scroll";
+
+/** Ancestors, node first, whose overflow allows scrolling along each axis. */
+function scrollCandidates(node: HTMLElement | null) {
+  const x: HTMLElement[] = [];
+  const y: HTMLElement[] = [];
   for (let el = node; el; el = el.parentElement) {
-    const { overflowY } = window.getComputedStyle(el);
-    const scrolls = overflowY === "auto" || overflowY === "scroll";
-    if (scrolls && el.scrollHeight > el.clientHeight) return el;
+    const { overflowX, overflowY } = window.getComputedStyle(el);
+    if (scrolls(overflowX)) x.push(el);
+    if (scrolls(overflowY)) y.push(el);
   }
-  return null;
+  return { x, y };
 }
 
 /** Scroll step along one axis: toward whichever edge the pointer is near. */
@@ -37,52 +43,71 @@ function axisStep(
 }
 
 export function createEdgeScrollController(
-  node: HTMLElement | null
+  node: HTMLElement | null,
+  touchId?: number
 ): EdgeScrollController {
-  const container = getNearestScrollable(node);
+  const candidates = scrollCandidates(node);
   let rafId: number | null = null;
   let lastX = 0;
   let lastY = 0;
   let running = false;
 
   function step() {
-    if (!container) return;
-    const rect = container.getBoundingClientRect();
-    const dy = axisStep(
-      lastY,
-      rect.top,
-      rect.bottom,
-      container.scrollTop,
-      container.clientHeight,
-      container.scrollHeight
-    );
-    const dx = axisStep(
-      lastX,
-      rect.left,
-      rect.right,
-      container.scrollLeft,
-      container.clientWidth,
-      container.scrollWidth
-    );
-    if (dy !== 0 || dx !== 0) {
-      container.scrollTop += dy;
-      container.scrollLeft += dx;
+    // Overflow can appear mid-drag, so look for it on every frame.
+    const x = candidates.x.find(el => el.scrollWidth > el.clientWidth);
+    const y = candidates.y.find(el => el.scrollHeight > el.clientHeight);
+    if (y) {
+      const rect = y.getBoundingClientRect();
+      y.scrollTop += axisStep(
+        lastY,
+        rect.top,
+        rect.bottom,
+        y.scrollTop,
+        y.clientHeight,
+        y.scrollHeight
+      );
+    }
+    if (x) {
+      const rect = x.getBoundingClientRect();
+      x.scrollLeft += axisStep(
+        lastX,
+        rect.left,
+        rect.right,
+        x.scrollLeft,
+        x.clientWidth,
+        x.scrollWidth
+      );
     }
     if (running) rafId = requestAnimationFrame(step);
+  }
+
+  // DraggableCore stops on touchend but not when the browser cancels a touch.
+  function onTouchCancel(event: TouchEvent) {
+    const cancelled = Array.from(event.changedTouches);
+    if (cancelled.some(touch => touch.identifier === touchId)) stop();
+  }
+
+  function stop() {
+    running = false;
+    if (rafId !== null) cancelAnimationFrame(rafId);
+    rafId = null;
+    if (touchId !== undefined) {
+      node?.removeEventListener("touchcancel", onTouchCancel, true);
+    }
+  }
+
+  if (touchId !== undefined) {
+    node?.addEventListener("touchcancel", onTouchCancel, true);
   }
 
   return {
     feed(clientX, clientY) {
       lastX = clientX;
       lastY = clientY;
-      if (running) return;
+      if (running || candidates.x.length + candidates.y.length === 0) return;
       running = true;
       rafId = requestAnimationFrame(step);
     },
-    stop() {
-      running = false;
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      rafId = null;
-    }
+    stop
   };
 }

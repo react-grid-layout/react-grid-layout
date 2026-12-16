@@ -109,11 +109,10 @@ Changing a known-bug golden requires the same explanation as any other diff.
 | ------------------------------ | ------------------------------------------------------------- |
 | `memo-ignored-props`           | handles, static class, and drag-start closure stay stale      |
 | `north-overlap-snap`           | north growth overlaps above, then snaps on stop               |
-| `touch-mouse-coordinates`      | touch skips threshold; scaled touch produces NaN              |
 | `hook-inline-layout-loop`      | inline layout never converges; a finite render cap catches it |
 | `dropping-no-stop`             | dropping item emits drag start/move without stop              |
 | `data-grid-key-only-sync`      | edits to existing data-grid children are ignored              |
-| `threshold-deltas`             | pending drag changes class and loses small deltas             |
+| `threshold-dragging-class`     | pending drag changes class before the movement threshold      |
 | `touch-drop-ignores-overrides` | touch drop bypasses desktop size/offset callbacks             |
 | `touch-cancel-no-stop`         | native touchcancel leaves the internal drag active            |
 

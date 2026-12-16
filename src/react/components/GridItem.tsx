@@ -47,7 +47,9 @@ import {
 } from "../../core/position.js";
 
 type PartialPosition = { top: number; left: number };
-type Pointer = { clientX: number; clientY: number };
+type Pointer = { clientX: number; clientY: number; identifier?: number };
+/** Pointer origin of a drag under the threshold, and the movement it ate. */
+type Pending = { x: number; y: number; dx: number; dy: number };
 type ResizeData = {
   node: HTMLElement;
   size: { width: number; height: number };
@@ -112,6 +114,17 @@ const NO_LAYOUT: Layout = [];
 const ZERO_POSITION: Position = { top: 0, left: 0, width: 0, height: 0 };
 const asEvent = (e: unknown) => e as Event;
 
+/**
+ * Where the drag pointer is: the mouse event itself, or the touch DraggableCore
+ * follows, which another finger on the item must not steer.
+ */
+function pointerOf(e: unknown, touchId?: number): Pointer | undefined {
+  const { targetTouches, changedTouches } = e as Partial<TouchEvent>;
+  if (!changedTouches) return e as Pointer;
+  const touches = [...Array.from(targetTouches ?? []), ...changedTouches];
+  return touches.find(t => touchId === undefined || t.identifier === touchId);
+}
+
 /** Write a style object straight onto the node, as React would. */
 function paintStyle(node: HTMLElement, style: CSSProperties): void {
   const target = node.style as unknown as Record<string, unknown>;
@@ -169,8 +182,8 @@ function GridItemInner(props: GridItemProps): ReactElement {
   const resizePositionRef = useRef(ZERO_POSITION);
   const paintedRef = useRef(false);
   const prevDroppingRef = useRef<DroppingPosition | undefined>(undefined);
-  // The pointer position a drag is waiting to travel from (#2217).
-  const pendingRef = useRef<{ x: number; y: number } | null>(null);
+  const pendingRef = useRef<Pending | null>(null);
+  const touchIdRef = useRef<number | undefined>(undefined);
   const edgeScrollRef = useRef<EdgeScrollController | null>(null);
   const stopEdgeScroll = () => {
     edgeScrollRef.current?.stop();
@@ -225,11 +238,12 @@ function GridItemInner(props: GridItemProps): ReactElement {
 
   const onDragStart: DraggableEventHandler = (e, { node }) => {
     const { offsetParent } = node;
-    if (!onDragStartProp || !offsetParent) return;
+    const pointer = pointerOf(e);
+    if (!onDragStartProp || !offsetParent || !pointer) return;
+    touchIdRef.current = pointer.identifier;
 
     const parent = offsetParent.getBoundingClientRect();
     const rect = node.getBoundingClientRect();
-    const pointer = e as unknown as Pointer;
     let { left, top } = rect;
     if (positionStrategy.calcDragPosition) {
       // Page coordinates scaled by the strategy (#2231).
@@ -243,19 +257,34 @@ function GridItemInner(props: GridItemProps): ReactElement {
       left /= transformScale;
       top /= transformScale;
     }
+    const { clientLeft: borderLeft, clientTop: borderTop } = offsetParent;
     const newPosition = {
-      left: left - parent.left / transformScale + offsetParent.scrollLeft,
-      top: top - parent.top / transformScale + offsetParent.scrollTop
+      left:
+        left -
+        parent.left / transformScale +
+        offsetParent.scrollLeft -
+        borderLeft,
+      top:
+        top - parent.top / transformScale + offsetParent.scrollTop - borderTop
     };
     dragPositionRef.current = newPosition;
 
     // Walk up from the node, not offsetParent, which may skip an overflow
     // wrapper that is not positioned (#2232).
-    edgeScrollRef.current ??= createEdgeScrollController(node);
+    stopEdgeScroll();
+    edgeScrollRef.current = createEdgeScrollController(
+      node,
+      pointer.identifier
+    );
 
     setDragging(true);
     if (dragThreshold > 0) {
-      pendingRef.current = { x: pointer.clientX, y: pointer.clientY };
+      pendingRef.current = {
+        x: pointer.clientX,
+        y: pointer.clientY,
+        dx: 0,
+        dy: 0
+      };
       return;
     }
     const { x: newX, y: newY } = constrainedXY(
@@ -266,17 +295,31 @@ function GridItemInner(props: GridItemProps): ReactElement {
   };
 
   const onDrag: DraggableEventHandler = (e, { node, deltaX, deltaY }) => {
-    if (!onDragProp || !dragging) return;
-    const pointer = e as unknown as Pointer;
+    const pointer = pointerOf(e, touchIdRef.current);
+    if (!onDragProp || !dragging || !pointer) return;
 
     const pending = pendingRef.current;
+    let moveX = deltaX;
+    let moveY = deltaY;
     if (pending) {
+      // DraggableCore advances its last pointer on every move, so the deltas
+      // below the threshold are kept for the move that crosses it.
+      pending.dx += deltaX;
+      pending.dy += deltaY;
       const travelled = Math.hypot(
         pointer.clientX - pending.x,
         pointer.clientY - pending.y
       );
       if (travelled < dragThreshold) return;
       pendingRef.current = null;
+      moveX = pending.dx;
+      moveY = pending.dy;
+      // The item was drawn from its grid position while pending (#2354), so the
+      // drag starts there. A dropping preview is drawn from its drag position.
+      if (!droppingPosition) {
+        const { left, top } = positionOf(null, null);
+        dragPositionRef.current = { left, top };
+      }
       const { top, left } = dragPositionRef.current;
       const start = constrainedXY(top, left);
       onDragStartProp?.(i, start.x, start.y, {
@@ -288,8 +331,8 @@ function GridItemInner(props: GridItemProps): ReactElement {
 
     edgeScrollRef.current?.feed(pointer.clientX, pointer.clientY);
 
-    let top = dragPositionRef.current.top + deltaY;
-    let left = dragPositionRef.current.left + deltaX;
+    let top = dragPositionRef.current.top + moveY;
+    let left = dragPositionRef.current.left + moveX;
     if (isBounded && node.offsetParent) {
       const hPx = calcGridItemWHPx(h, rowHeight, margin[1]);
       top = clamp(top, 0, node.offsetParent.clientHeight - hPx);
@@ -370,6 +413,7 @@ function GridItemInner(props: GridItemProps): ReactElement {
     const prev = prevDroppingRef.current ?? { left: 0, top: 0 };
     const event = droppingPosition.e as unknown as MouseEvent;
     const drag = dragPositionRef.current;
+    const swallowed = pendingRef.current ?? { dx: 0, dy: 0 };
     const data = { node, x: left, y: top };
 
     if (!dragging) {
@@ -378,8 +422,8 @@ function GridItemInner(props: GridItemProps): ReactElement {
     } else if (left !== prev.left || top !== prev.top) {
       const step = {
         ...data,
-        deltaX: left - drag.left,
-        deltaY: top - drag.top,
+        deltaX: left - drag.left - swallowed.dx,
+        deltaY: top - drag.top - swallowed.dy,
         lastX: drag.left,
         lastY: drag.top
       };
@@ -388,8 +432,14 @@ function GridItemInner(props: GridItemProps): ReactElement {
     prevDroppingRef.current = droppingPosition;
   }, [droppingPosition, dragging, i]);
 
+  // A press under the threshold has not started a drag: the item keeps the size
+  // it has at rest (#2354). A dropping preview draws from its drag position.
+  const dragPosition =
+    dragging && (!pendingRef.current || droppingPosition)
+      ? dragPositionRef.current
+      : null;
   const pos = positionOf(
-    dragging ? dragPositionRef.current : null,
+    dragPosition,
     resizing ? resizePositionRef.current : null
   );
 

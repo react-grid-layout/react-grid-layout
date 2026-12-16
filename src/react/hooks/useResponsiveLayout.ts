@@ -7,7 +7,7 @@ import type {
   Compactor
 } from "../../core/types.js";
 import { boundLayoutInput } from "../../core/validation.js";
-import { cloneLayout } from "../../core/layout.js";
+import { cloneLayout, correctBounds } from "../../core/layout.js";
 import {
   getBreakpointFromWidth,
   getColsFromBreakpoint,
@@ -88,15 +88,27 @@ function copyInputs<B extends Breakpoint>(
 
 /**
  * The layouts a render exposes: inputs are validated with this render's config
- * every render, so no stored value carries bounds from another commit.
+ * every render, so no stored value carries bounds from another commit. A
+ * generated layout wider than its breakpoint's cols is reflowed.
  */
 function resolveLayouts<B extends Breakpoint>(
   stored: StoredLayouts<B>,
   colsConfig: Breakpoints<B>,
   maxRows: number | undefined,
-  warnScope: object
+  warnScope: object,
+  compactor: Compactor
 ): ResponsiveLayouts<B> {
   const layouts = { ...stored.generated } as Record<B, Layout>;
+  for (const bp of Object.keys(layouts) as B[]) {
+    const cols = colsConfig[bp];
+    if (cols === undefined || layouts[bp].every(it => it.x + it.w <= cols)) {
+      continue;
+    }
+    layouts[bp] = compactor.compact(
+      correctBounds(cloneLayout(layouts[bp]), { cols }),
+      cols
+    );
+  }
   for (const bp of Object.keys(stored.inputs) as B[]) {
     const layout = stored.inputs[bp];
     if (!layout) continue;
@@ -148,15 +160,14 @@ export function useResponsiveLayout<B extends Breakpoint = DefaultBreakpoints>({
   // oxlint-disable-next-line react/exhaustive-deps
   const stableCols = useMemo(() => colsConfig, [colsKey]);
   const layouts = useMemo(
-    () => resolveLayouts(stored, stableCols, maxRows, warnScope),
-    [stored, stableCols, maxRows, warnScope]
+    () => resolveLayouts(stored, stableCols, maxRows, warnScope, compactor),
+    [stored, stableCols, maxRows, warnScope, compactor]
   );
 
   const prevWidthRef = useRef(width);
   const prevBreakpointRef = useRef(breakpoint);
   // Props are compared to props and state to state, or inline layouts loop (#2202).
   const prevPropsLayoutsRef = useRef(unvalidatedLayouts);
-  const prevLayoutsRef = useRef(layouts);
 
   const layout = useMemo(
     () =>
@@ -171,6 +182,7 @@ export function useResponsiveLayout<B extends Breakpoint = DefaultBreakpoints>({
       ),
     [layouts, breakpoints, breakpoint, cols, compactor, colsConfig]
   );
+  const prevEmittedRef = useRef({ layout, layouts });
 
   // Setters store input only; a render validates it, so they stay stable.
   const setLayoutForBreakpoint = useCallback((bp: B, newLayout: Layout) => {
@@ -190,12 +202,14 @@ export function useResponsiveLayout<B extends Breakpoint = DefaultBreakpoints>({
   }, []);
 
   useEffect(() => {
-    if (prevWidthRef.current === width) return;
+    const widthChanged = prevWidthRef.current !== width;
     prevWidthRef.current = width;
 
+    // A changed breakpoints or cols config re-selects with the same width.
     const newBreakpoint = getBreakpointFromWidth(breakpoints, width);
     const newCols = getColsFromBreakpoint(newBreakpoint, colsConfig);
-    onWidthChange?.(width, [10, 10], newCols, null);
+    if (widthChanged) onWidthChange?.(width, [10, 10], newCols, null);
+    if (newCols !== cols) setCols(newCols);
     if (newBreakpoint === breakpoint) return;
 
     // Store only a layout that was generated; an existing one is unchanged.
@@ -215,7 +229,6 @@ export function useResponsiveLayout<B extends Breakpoint = DefaultBreakpoints>({
       }));
     }
     setBreakpoint(newBreakpoint);
-    setCols(newCols);
     onBreakpointChange?.(newBreakpoint, newCols);
     prevBreakpointRef.current = newBreakpoint;
   }, [
@@ -224,6 +237,7 @@ export function useResponsiveLayout<B extends Breakpoint = DefaultBreakpoints>({
     colsConfig,
     maxRows,
     breakpoint,
+    cols,
     layouts,
     compactor,
     onBreakpointChange,
@@ -238,8 +252,11 @@ export function useResponsiveLayout<B extends Breakpoint = DefaultBreakpoints>({
   }, [unvalidatedLayouts, setLayouts]);
 
   useEffect(() => {
-    if (deepEqual(layouts, prevLayoutsRef.current)) return;
-    prevLayoutsRef.current = layouts;
+    const prev = prevEmittedRef.current;
+    if (deepEqual(layouts, prev.layouts) && deepEqual(layout, prev.layout)) {
+      return;
+    }
+    prevEmittedRef.current = { layout, layouts };
     onLayoutChange?.(layout, layouts);
   }, [layout, layouts, onLayoutChange]);
 

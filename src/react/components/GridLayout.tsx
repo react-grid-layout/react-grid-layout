@@ -74,6 +74,10 @@ export interface GridLayoutProps {
   autoSize?: boolean;
   className?: string;
   style?: CSSProperties;
+  /** `data-*` and ARIA attributes for the drag and resize placeholder. */
+  placeholderProps?: React.AriaAttributes & {
+    [key: `data-${string}`]: string | number | undefined;
+  };
   innerRef?: React.Ref<HTMLDivElement>;
   onLayoutChange?: (layout: Layout) => void;
   onDragStart?: EventCallback;
@@ -229,6 +233,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     autoSize = true,
     className = "",
     style = {},
+    placeholderProps,
     innerRef,
     onLayoutChange = noop,
     onDragStart: onDragStartProp = noop,
@@ -983,7 +988,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
           constraints={constraints}
           layout={layout}
         >
-          <div />
+          <div {...placeholderProps} />
         </GridItem>
       )}
     </div>
