@@ -120,8 +120,11 @@ const asEvent = (e: unknown) => e as Event;
  */
 function pointerOf(e: unknown, touchId?: number): Pointer | undefined {
   const { targetTouches, changedTouches } = e as Partial<TouchEvent>;
-  if (!changedTouches) return e as Pointer;
-  const touches = [...Array.from(targetTouches ?? []), ...changedTouches];
+  if (!targetTouches && !changedTouches) return e as Pointer;
+  const touches = [
+    ...Array.from(targetTouches ?? []),
+    ...Array.from(changedTouches ?? [])
+  ];
   return touches.find(t => touchId === undefined || t.identifier === touchId);
 }
 

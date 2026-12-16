@@ -47,6 +47,7 @@ export function createEdgeScrollController(
   touchId?: number
 ): EdgeScrollController {
   const candidates = scrollCandidates(node);
+  const document = node?.ownerDocument;
   let rafId: number | null = null;
   let lastX = 0;
   let lastY = 0;
@@ -58,7 +59,7 @@ export function createEdgeScrollController(
     const y = candidates.y.find(el => el.scrollHeight > el.clientHeight);
     if (y) {
       const rect = y.getBoundingClientRect();
-      y.scrollTop += axisStep(
+      const dy = axisStep(
         lastY,
         rect.top,
         rect.bottom,
@@ -66,10 +67,11 @@ export function createEdgeScrollController(
         y.clientHeight,
         y.scrollHeight
       );
+      if (dy !== 0) y.scrollTop += dy;
     }
     if (x) {
       const rect = x.getBoundingClientRect();
-      x.scrollLeft += axisStep(
+      const dx = axisStep(
         lastX,
         rect.left,
         rect.right,
@@ -77,6 +79,7 @@ export function createEdgeScrollController(
         x.clientWidth,
         x.scrollWidth
       );
+      if (dx !== 0) x.scrollLeft += dx;
     }
     if (running) rafId = requestAnimationFrame(step);
   }
@@ -92,12 +95,12 @@ export function createEdgeScrollController(
     if (rafId !== null) cancelAnimationFrame(rafId);
     rafId = null;
     if (touchId !== undefined) {
-      node?.removeEventListener("touchcancel", onTouchCancel, true);
+      document?.removeEventListener("touchcancel", onTouchCancel, true);
     }
   }
 
   if (touchId !== undefined) {
-    node?.addEventListener("touchcancel", onTouchCancel, true);
+    document?.addEventListener("touchcancel", onTouchCancel, true);
   }
 
   return {

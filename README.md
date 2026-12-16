@@ -680,7 +680,7 @@ interface ReactGridLayoutProps {
   className?: string;
   style?: React.CSSProperties;
   placeholderProps?: React.AriaAttributes & {
-    [key: `data-${string}`]: string | number | undefined;
+    [key: `data-${string}`]: string | number | boolean | undefined;
   }; // data-* and ARIA attributes for the drag placeholder
   innerRef?: React.Ref<HTMLDivElement>;
 

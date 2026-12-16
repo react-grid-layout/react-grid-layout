@@ -50,6 +50,49 @@ test("responsive drag placeholder forwards data and ARIA attributes", () => {
   }
 });
 
+test("the placeholder takes only data and ARIA attributes", () => {
+  const view = render(
+    <GridLayout
+      width={1200}
+      layout={[{ i: "a", x: 0, y: 0, w: 2, h: 2 }]}
+      dragConfig={{ threshold: 0 }}
+      placeholderProps={
+        {
+          "data-x": "1",
+          "aria-label": "gap",
+          title: "dropped",
+          dangerouslySetInnerHTML: { __html: "<b>oops</b>" }
+        } as never
+      }
+    >
+      <div key="a" />
+    </GridLayout>
+  );
+  const item = view.container.querySelector(".react-grid-item")!;
+  act(() => {
+    item.dispatchEvent(
+      new MouseEvent("mousedown", { bubbles: true, button: 0 })
+    );
+    document.dispatchEvent(
+      new MouseEvent("mousemove", {
+        bubbles: true,
+        buttons: 1,
+        clientX: 20,
+        clientY: 20
+      })
+    );
+  });
+  const placeholder = view.container.querySelector<HTMLElement>(
+    ".react-grid-placeholder"
+  )!;
+  expect(placeholder.dataset.x).toBe("1");
+  expect(placeholder.getAttribute("aria-label")).toBe("gap");
+  expect(placeholder.getAttribute("title")).toBeNull();
+  act(() => {
+    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  });
+});
+
 // #2265: an external drop over a full grid with preventCollision must not
 // overlap the items it lands on.
 test("an external drop over a full grid with preventCollision never overlaps", () => {
@@ -80,10 +123,10 @@ test("an external drop over a full grid with preventCollision never overlaps", (
   } finally {
     drop.uninstall();
   }
-  const [final, item] = onDrop.mock.calls[0] ?? [];
-  if (item) {
-    expect(getAllCollisions(final as Layout, item)).toEqual([]);
-  }
+  expect(onDrop).toHaveBeenCalledTimes(1);
+  const [final, item] = onDrop.mock.calls[0]!;
+  expect(item).toBeDefined();
+  expect(getAllCollisions(final as Layout, item)).toEqual([]);
   expect(
     view.container.querySelectorAll(".react-grid-placeholder")
   ).toHaveLength(0);

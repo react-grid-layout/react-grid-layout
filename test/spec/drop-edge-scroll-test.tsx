@@ -122,6 +122,78 @@ describe("edge auto-scroll during drag and drop", () => {
     }
   );
 
+  it("stops scrolling when the cancel of the dragged touch hits the document", () => {
+    const { container } = render(
+      <div style={{ height: 200, overflowY: "auto" }}>
+        <GridLayout width={1200} layout={[{ i: "a", x: 0, y: 0, w: 2, h: 2 }]}>
+          <div key="a">a</div>
+        </GridLayout>
+      </div>
+    );
+    const scroller = container.firstElementChild!;
+    jest.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+      ...scroller.getBoundingClientRect(),
+      top: 0,
+      bottom: 200
+    });
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 200 },
+      scrollHeight: { value: 1000 }
+    });
+    const item = container.querySelector(".react-grid-item")!;
+    const finger = { identifier: 0, clientX: 100, clientY: 100 };
+    const edge = { ...finger, clientY: 190 };
+    fireEvent.touchStart(item, {
+      targetTouches: [finger],
+      changedTouches: [finger]
+    });
+    fireEvent.touchMove(item, {
+      targetTouches: [edge],
+      changedTouches: [edge]
+    });
+    flushFrame();
+    const scrolled = scroller.scrollTop;
+    expect(scrolled).toBeGreaterThan(0);
+
+    fireEvent.touchCancel(document, { changedTouches: [edge] });
+    flushFrame();
+    expect(scroller.scrollTop).toBe(scrolled);
+  });
+
+  it("reads touches from array-like touch lists", () => {
+    const onDragStart = jest.fn();
+    const { container } = render(
+      <GridLayout
+        width={1200}
+        layout={[{ i: "a", x: 0, y: 0, w: 2, h: 2 }]}
+        onDragStart={onDragStart}
+      >
+        <div key="a">a</div>
+      </GridLayout>
+    );
+    const item = container.querySelector(".react-grid-item")!;
+    const list = (touch: object) => ({
+      0: touch,
+      length: 1,
+      item: () => touch
+    });
+    const start = { identifier: 0, clientX: 10, clientY: 10 };
+    const moved = { ...start, clientX: 60 };
+    const touch = (type: string, point: object) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperties(event, {
+        targetTouches: { value: list(point) },
+        changedTouches: { value: list(point) }
+      });
+      act(() => {
+        item.dispatchEvent(event);
+      });
+    };
+    touch("touchstart", start);
+    touch("touchmove", moved);
+    expect(onDragStart).toHaveBeenCalledTimes(1);
+  });
+
   it("stops scrolling the container once the item is dropped", () => {
     const onDrop = jest.fn();
     const { container } = render(

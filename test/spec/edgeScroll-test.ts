@@ -106,7 +106,7 @@ describe("edgeScroll (#2232)", () => {
       const controller = createEdgeScrollController(leaf);
       controller.feed(190, 190); // near bottom edge, but nothing scrollable
       if (rafCallback) rafCallback();
-      // No scroll happens because scrollContainer is null.
+      // No ancestor allows scrolling on either axis.
       expect(leaf.scrollTop).toBe(0);
       expect(leaf.scrollLeft).toBe(0);
       controller.stop();
@@ -223,7 +223,6 @@ describe("edgeScroll (#2232)", () => {
 
     it("scrolls left/right when near the horizontal edges", () => {
       const restore = mockComputedStyle("auto");
-      // scrollHeight > clientHeight so the container is detected as scrollable.
       const container = makeContainer({
         scrollLeft: 100,
         scrollTop: 0,

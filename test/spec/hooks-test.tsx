@@ -115,6 +115,31 @@ describe("React Hooks", () => {
       expect(screen.getByText("460")).toBeTruthy();
     });
 
+    it("falls back to clientWidth when the computed width is not in pixels", () => {
+      const spy = jest.spyOn(window, "getComputedStyle").mockReturnValue({
+        width: "100%",
+        boxSizing: "border-box",
+        paddingLeft: "15px",
+        paddingRight: "15px",
+        borderLeftWidth: "5px",
+        borderRightWidth: "5px"
+      } as CSSStyleDeclaration);
+      jest
+        .spyOn(HTMLElement.prototype, "clientWidth", "get")
+        .mockReturnValue(500);
+      function GridWrapper() {
+        const { width, containerRef } = useContainerWidth();
+        return <div ref={containerRef}>{width}</div>;
+      }
+      try {
+        render(<GridWrapper />);
+        expect(screen.getByText("470")).toBeTruthy();
+      } finally {
+        spy.mockRestore();
+        jest.restoreAllMocks();
+      }
+    });
+
     it("returns containerRef and width", () => {
       const { result } = renderHook(() => useContainerWidth());
 

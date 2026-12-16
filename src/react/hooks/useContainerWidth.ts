@@ -42,7 +42,7 @@ function getContentWidth(node: HTMLElement): number {
   const style = globalThis.getComputedStyle(node);
   const padding = px(style.paddingLeft) + px(style.paddingRight);
   const computed = Number.parseFloat(style.width);
-  if (Number.isFinite(computed)) {
+  if (style.width.endsWith("px") && Number.isFinite(computed)) {
     const border = px(style.borderLeftWidth) + px(style.borderRightWidth);
     const chrome = style.boxSizing === "border-box" ? padding + border : 0;
     return Math.max(0, computed - chrome);

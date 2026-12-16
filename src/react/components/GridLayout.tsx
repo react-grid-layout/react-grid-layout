@@ -76,7 +76,7 @@ export interface GridLayoutProps {
   style?: CSSProperties;
   /** `data-*` and ARIA attributes for the drag and resize placeholder. */
   placeholderProps?: React.AriaAttributes & {
-    [key: `data-${string}`]: string | number | undefined;
+    [key: `data-${string}`]: string | number | boolean | undefined;
   };
   innerRef?: React.Ref<HTMLDivElement>;
   onLayoutChange?: (layout: Layout) => void;
@@ -201,6 +201,15 @@ function samePositions(a: Layout, b: Layout): boolean {
     }
   }
   return true;
+}
+
+/** Only `data-*` and `aria-*` reach the placeholder: it is not the consumer's. */
+function placeholderAttributes(props?: object) {
+  if (!props) return;
+  const entries = Object.entries(props);
+  return Object.fromEntries(
+    entries.filter(([key]) => /^(data|aria)-/.test(key))
+  );
 }
 
 function samePlaceholder(a: LayoutItem | null, b: LayoutItem): boolean {
@@ -988,7 +997,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
           constraints={constraints}
           layout={layout}
         >
-          <div {...placeholderProps} />
+          <div {...placeholderAttributes(placeholderProps)} />
         </GridItem>
       )}
     </div>
