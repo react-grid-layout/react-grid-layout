@@ -193,4 +193,14 @@ module.exports = [
         "top-half positioning, and snap-to-grid."
     ]
   },
+  {
+    title: "Cross-Grid Transfer",
+    source: "cross-grid-drag",
+    paragraphs: [
+      "This demonstrates dragging items across multiple independent grids using " +
+        "<code>GridTransferProvider</code> and <code>transferConfig</code>.",
+      "Drag any item from one column into another to preview its drop cell and transfer it " +
+        "in a single atomic <code>onTransfer</code> callback."
+    ]
+  },
 ];
