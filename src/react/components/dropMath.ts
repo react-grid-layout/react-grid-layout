@@ -31,6 +31,22 @@ export interface DropPositionResult {
   calculatedXY: { x: number; y: number };
 }
 
+/** The rect starts at the outer border. Grid items start just inside it. */
+export function viewportToGrid(
+  grid: HTMLElement,
+  clientX: number,
+  clientY: number,
+  scale: number
+) {
+  const rect = grid.getBoundingClientRect();
+  // Both scroll offsets (#2143) and borders are in unscaled pixels.
+  return {
+    left:
+      (clientX - rect.left) / scale + (grid.scrollLeft ?? 0) - grid.clientLeft,
+    top: (clientY - rect.top) / scale + (grid.scrollTop ?? 0) - grid.clientTop
+  };
+}
+
 export function computeDropPosition(
   input: DropPositionInput
 ): DropPositionResult {
@@ -39,27 +55,13 @@ export function computeDropPosition(
   const { dragOffsetX = 0, dragOffsetY = 0, ...positionParams } = input;
   const { margin, rowHeight } = positionParams;
 
-  const gridRect = gridElement.getBoundingClientRect();
+  const point = viewportToGrid(gridElement, clientX, clientY, transformScale);
   const colWidth = calcGridColWidth(positionParams);
   const itemWidth = calcGridItemWHPx(droppingItem.w, colWidth, margin[0]);
   const itemHeight = calcGridItemWHPx(droppingItem.h, rowHeight, margin[1]);
 
-  // Grid coordinates: the pointer offset is on screen, so unscale it. The
-  // grid's own scroll offset is not in getBoundingClientRect (#2143).
-  const left = Math.max(
-    0,
-    (clientX - gridRect.left) / transformScale +
-      (gridElement.scrollLeft ?? 0) +
-      dragOffsetX -
-      itemWidth / 2
-  );
-  const top = Math.max(
-    0,
-    (clientY - gridRect.top) / transformScale +
-      (gridElement.scrollTop ?? 0) +
-      dragOffsetY -
-      itemHeight / 2
-  );
+  const left = Math.max(0, point.left + dragOffsetX - itemWidth / 2);
+  const top = Math.max(0, point.top + dragOffsetY - itemHeight / 2);
 
   return {
     newDroppingPosition: { left, top, e: event },
