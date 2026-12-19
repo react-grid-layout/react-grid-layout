@@ -1,4 +1,5 @@
 import { computeDropPosition } from "../../src/react/components/dropMath";
+import { computeTransferCell } from "../../src/react/context/transferMath";
 /**
  * Test for PR #2167 - Dropping item alignment
  *
@@ -345,4 +346,60 @@ it("uses the same grid coordinates for scaled and unscaled external drops", () =
 
   expect(normal.calculatedXY).toEqual({ x: 2, y: 3 });
   expect(scaled).toEqual(normal);
+});
+
+describe.each([1, 0.5, 1.5])("bordered drop target at scale %s", scale => {
+  const grid = document.createElement("div");
+  grid.getBoundingClientRect = () => ({ left: 10, top: 20 }) as DOMRect;
+  Object.defineProperties(grid, {
+    clientLeft: { value: 8 },
+    clientTop: { value: 10 }
+  });
+  grid.scrollLeft = 40;
+  grid.scrollTop = 30;
+  const geometry: PositionParams = {
+    cols: 4,
+    margin: [0, 0],
+    maxRows: 20,
+    rowHeight: 50,
+    containerWidth: 400,
+    containerPadding: [0, 0]
+  };
+  const screenX = (x: number) => 10 + (x + 8 - 40) * scale;
+  const screenY = (y: number) => 20 + (y + 10 - 30) * scale;
+
+  it("centers an external item inside the target border", () => {
+    const result = computeDropPosition({
+      ...geometry,
+      gridElement: grid,
+      droppingItem: { w: 1, h: 1 },
+      event: new Event("dragover"),
+      clientX: screenX(194),
+      clientY: screenY(144),
+      transformScale: scale
+    });
+
+    expect(result.calculatedXY).toEqual({ x: 1, y: 2 });
+    expect(result.newDroppingPosition).toMatchObject({ left: 144, top: 119 });
+  });
+
+  it("uses the dragged corner for a transfer into the same cell", () => {
+    const node = document.createElement("div");
+    node.getBoundingClientRect = () =>
+      new DOMRect(screenX(144), screenY(119), 100 * scale, 50 * scale);
+
+    const cell = computeTransferCell(
+      geometry,
+      grid,
+      node,
+      screenX(220),
+      screenY(160),
+      1,
+      1,
+      scale,
+      new Event("mousemove")
+    );
+
+    expect(cell).toEqual({ x: 1, y: 2 });
+  });
 });

@@ -11,7 +11,7 @@ import { calcXY, type PositionParams } from "../../core/calculate.js";
 import { getAllCollisions } from "../../core/collision.js";
 import { bottom, cloneLayout } from "../../core/layout.js";
 import { moveWithoutMutation } from "../../core/interaction/resolveDrag.js";
-import { computeDropPosition } from "../components/dropMath.js";
+import { computeDropPosition, viewportToGrid } from "../components/dropMath.js";
 
 /** Base internal transient id for a hovering peer-grid ghost placeholder. */
 export const TRANSFER_GHOST_ID = "__rgl-transfer-ghost__";
@@ -102,16 +102,13 @@ export function computeTransferCell(
 ): { x: number; y: number } {
   const nodeRect = draggedNode?.getBoundingClientRect();
   if (nodeRect && nodeRect.width > 0 && nodeRect.height > 0) {
-    const targetRect = targetEl.getBoundingClientRect();
-    const left = Math.max(
-      0,
-      (nodeRect.left - targetRect.left) / transformScale + targetEl.scrollLeft
+    const { left, top } = viewportToGrid(
+      targetEl,
+      nodeRect.left,
+      nodeRect.top,
+      transformScale
     );
-    const top = Math.max(
-      0,
-      (nodeRect.top - targetRect.top) / transformScale + targetEl.scrollTop
-    );
-    return calcXY(geometry, top, left, w, h);
+    return calcXY(geometry, Math.max(0, top), Math.max(0, left), w, h);
   }
   return computeDropPosition({
     ...geometry,
