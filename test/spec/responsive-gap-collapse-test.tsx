@@ -14,6 +14,7 @@
 import * as React from "react";
 import { render, act } from "@testing-library/react";
 import { ResponsiveGridLayout } from "../../src/react/components/ResponsiveGridLayout";
+import { noCompactor } from "../../src/core/compactors";
 import type { Layout, ResponsiveLayouts } from "../../src/core/types";
 
 const BREAKPOINTS = { lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 };
@@ -270,4 +271,61 @@ describe("#1744 gap collapse on breakpoint generation (component path)", () => {
     expect(itemA).toBeDefined();
     expect(itemA!.w).toBe(10);
   });
+});
+
+it("#2384 uses the custom compactor when generating the initial layout", () => {
+  const layouts = {
+    lg: [
+      { i: "A", x: 0, y: 0, w: 12, h: 1 },
+      { i: "B", x: 10, y: 3, w: 2, h: 1 }
+    ]
+  };
+
+  const { getByText } = render(
+    <ResponsiveGridLayout
+      width={600}
+      breakpoints={BREAKPOINTS}
+      cols={COLS}
+      layouts={layouts}
+      compactor={{ ...noCompactor, type: "vertical" }}
+      rowHeight={40}
+      margin={[0, 0]}
+      containerPadding={[0, 0]}
+    >
+      <div key="A">A</div>
+      <div key="B">B</div>
+    </ResponsiveGridLayout>
+  );
+
+  // Clamp B to the four-column grid, but keep the gap below A.
+  expect(getByText("B").style.transform).toBe("translate(300px,120px)");
+});
+
+it("reports a generated layout moved by custom compaction once on mount", () => {
+  const layouts = { lg: [{ i: "A", x: 0, y: 0, w: 1, h: 1 }] };
+  const onLayoutChange = jest.fn();
+  render(
+    <ResponsiveGridLayout
+      width={600}
+      breakpoints={BREAKPOINTS}
+      cols={COLS}
+      layouts={layouts}
+      compactor={{
+        type: "vertical",
+        allowOverlap: false,
+        // Reserve the first row, even when compacting an already moved item.
+        compact: layout =>
+          layout.map(item => ({ ...item, y: Math.max(1, item.y) }))
+      }}
+      onLayoutChange={onLayoutChange}
+    >
+      <div key="A">A</div>
+    </ResponsiveGridLayout>
+  );
+
+  expect(onLayoutChange).toHaveBeenCalledTimes(1);
+  const [layout, allLayouts] = onLayoutChange.mock.calls[0];
+  expect(layout).toMatchObject([{ i: "A", y: 1 }]);
+  expect(allLayouts.xs).toEqual(layout);
+  expect(allLayouts.lg).toEqual(layouts.lg);
 });
