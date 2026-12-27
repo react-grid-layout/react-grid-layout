@@ -24,7 +24,7 @@ import {
   findOrGenerateResponsiveLayout,
   getIndentationValue
 } from "../../core/responsive.js";
-import { compactorFor } from "../../core/compactors.js";
+import { compactorFor, noCompactor } from "../../core/compactors.js";
 import {
   DEFAULT_BREAKPOINTS,
   DEFAULT_COLS
@@ -127,7 +127,11 @@ function ResponsiveGridLayoutInner<B extends Breakpoint = string>(
       breakpoint,
       breakpoint,
       cols,
-      compactor,
+      // Keep built-in generation unchanged. Let GridLayoutCore apply a custom
+      // compact function so it can report any moves on mount.
+      compactor.compact === compactorFor(compactType).compact
+        ? compactor
+        : noCompactor,
       colsConfig
     )
   );

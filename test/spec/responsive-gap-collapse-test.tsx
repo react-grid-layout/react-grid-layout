@@ -300,3 +300,32 @@ it("#2384 uses the custom compactor when generating the initial layout", () => {
   // Clamp B to the four-column grid, but keep the gap below A.
   expect(getByText("B").style.transform).toBe("translate(300px,120px)");
 });
+
+it("reports a generated layout moved by custom compaction once on mount", () => {
+  const layouts = { lg: [{ i: "A", x: 0, y: 0, w: 1, h: 1 }] };
+  const onLayoutChange = jest.fn();
+  render(
+    <ResponsiveGridLayout
+      width={600}
+      breakpoints={BREAKPOINTS}
+      cols={COLS}
+      layouts={layouts}
+      compactor={{
+        type: "vertical",
+        allowOverlap: false,
+        // Reserve the first row, even when compacting an already moved item.
+        compact: layout =>
+          layout.map(item => ({ ...item, y: Math.max(1, item.y) }))
+      }}
+      onLayoutChange={onLayoutChange}
+    >
+      <div key="A">A</div>
+    </ResponsiveGridLayout>
+  );
+
+  expect(onLayoutChange).toHaveBeenCalledTimes(1);
+  const [layout, allLayouts] = onLayoutChange.mock.calls[0];
+  expect(layout).toMatchObject([{ i: "A", y: 1 }]);
+  expect(allLayouts.xs).toEqual(layout);
+  expect(allLayouts.lg).toEqual(layouts.lg);
+});
