@@ -127,7 +127,7 @@ function ResponsiveGridLayoutInner<B extends Breakpoint = string>(
       breakpoint,
       breakpoint,
       cols,
-      compactType,
+      compactor,
       colsConfig
     )
   );
