@@ -107,7 +107,7 @@ Changing a known-bug golden requires the same explanation as any other diff.
 
 | ID                             | Pinned behavior                                               |
 | ------------------------------ | ------------------------------------------------------------- |
-| `memo-ignored-props`           | handles, static class, and drag-start closure stay stale      |
+| `memo-ignored-props`           | handles and static class stay stale                           |
 | `north-overlap-snap`           | north growth overlaps above, then snaps on stop               |
 | `hook-inline-layout-loop`      | inline layout never converges; a finite render cap catches it |
 | `dropping-no-stop`             | dropping item emits drag start/move without stop              |

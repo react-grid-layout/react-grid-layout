@@ -1153,7 +1153,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     }
   };
 
-  const onDragStart = useCallback(
+  const onDragStart = useEvent(
     (i: string, _x: number, _y: number, data: GridDragEvent) => {
       if (
         activeGestureIdRef.current !== null ||
@@ -1238,8 +1238,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
         setActiveDrag(null);
         throw err;
       }
-    },
-    [onDragStartProp, resetSourceTransfer]
+    }
   );
 
   const resolveDragStep = (
@@ -1553,7 +1552,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
     }
   );
 
-  const onResizeStart = useCallback(
+  const onResizeStart = useEvent(
     (i: string, _w: number, _h: number, data: GridResizeEvent) => {
       if (
         pendingTransferInRef.current !== null ||
@@ -1583,8 +1582,7 @@ function GridLayoutCore(props: CoreProps): ReactElement {
       oldResizeItemRef.current = cloneLayoutItem(l);
       setResizing(true);
       onResizeStartProp(layoutRef.current, l, l, null, data.e, data.node);
-    },
-    [onResizeStartProp]
+    }
   );
 
   const onResize = useEvent(
