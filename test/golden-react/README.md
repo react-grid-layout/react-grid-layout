@@ -100,25 +100,28 @@ list differing item/placeholder/height fields and layout-change counts; the two
 side traces contain the full values. Differences caused by that assembly are
 identified in the summary metadata.
 
+`hook-inline-layout-render-cap` guards against `hook-inline-layout-loop`.
+Both implementations must mount within the render cap in normal and Strict Mode,
+even when compaction moves the inline item from row 5 to row 0. The error
+boundary catches the sentinel only if the regression returns.
+
 ## Known bugs
 
 The `metadata.knownBug` string names the bug and describes the observed behavior.
 Changing a known-bug golden requires the same explanation as any other diff.
 
-| ID                             | Pinned behavior                                               |
-| ------------------------------ | ------------------------------------------------------------- |
-| `memo-ignored-props`           | handles, static class, and drag-start closure stay stale      |
-| `north-overlap-snap`           | north growth overlaps above, then snaps on stop               |
-| `hook-inline-layout-loop`      | inline layout never converges; a finite render cap catches it |
-| `dropping-no-stop`             | dropping item emits drag start/move without stop              |
-| `data-grid-key-only-sync`      | edits to existing data-grid children are ignored              |
-| `threshold-dragging-class`     | pending drag changes class before the movement threshold      |
-| `touch-drop-ignores-overrides` | touch drop bypasses desktop size/offset callbacks             |
-| `touch-cancel-no-stop`         | native touchcancel leaves the internal drag active            |
+| ID                             | Pinned behavior                                          |
+| ------------------------------ | -------------------------------------------------------- |
+| `memo-ignored-props`           | handles, static class, and drag-start closure stay stale |
+| `north-overlap-snap`           | north growth overlaps above, then snaps on stop          |
+| `dropping-no-stop`             | dropping item emits drag start/move without stop         |
+| `data-grid-key-only-sync`      | edits to existing data-grid children are ignored         |
+| `threshold-dragging-class`     | pending drag changes class before the movement threshold |
+| `touch-drop-ignores-overrides` | touch drop bypasses desktop size/offset callbacks        |
+| `touch-cancel-no-stop`         | native touchcancel leaves the internal drag active       |
 
-The last bug was confirmed while building this corpus. The infinite-loop probe
-throws a sentinel after a finite render cap and catches it in an ErrorBoundary;
-the audit's unbounded `U` probe is never executed.
+The last bug was confirmed while building this corpus. The audit's unbounded
+`U` probe is never executed.
 
 See [verification.md](verification.md) for coverage, repeatability, and mutation
 evidence. Value encoding uses `normalize` from `test/golden/serialize.ts`.

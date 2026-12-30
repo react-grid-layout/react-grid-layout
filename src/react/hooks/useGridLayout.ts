@@ -126,6 +126,13 @@ export function useGridLayout({
   const [dragState, setDragState] = useState(IDLE_DRAG);
   const [resizeState, setResizeState] = useState(IDLE_RESIZE);
   const [dropState, setDropState] = useState(IDLE_DROP);
+  // Raw props can differ from the settled layout even on the first render.
+  const prevInputRef = useRef({
+    layout: null as Layout | null,
+    cols,
+    maxRows,
+    compactor
+  });
   const prevLayoutRef = useRef<Layout>(layout);
 
   const setLayout = useCallback(
@@ -135,8 +142,18 @@ export function useGridLayout({
 
   useEffect(() => {
     if (isDraggingRef.current) return;
+    const prev = prevInputRef.current;
+    if (
+      cols === prev.cols &&
+      maxRows === prev.maxRows &&
+      sameCompactor(compactor, prev.compactor) &&
+      deepEqual(propsLayout, prev.layout)
+    )
+      return;
+
+    prevInputRef.current = { layout: propsLayout, cols, maxRows, compactor };
     if (!deepEqual(propsLayout, prevLayoutRef.current)) setLayout(propsLayout);
-  }, [propsLayout, setLayout]);
+  }, [propsLayout, cols, maxRows, compactor, setLayout]);
 
   useEffect(() => {
     if (deepEqual(layout, prevLayoutRef.current)) return;

@@ -307,7 +307,7 @@ class LoopBoundary extends React.Component<
 }
 
 describe.each([false, true])("guarded inline layout strict=%s", strict => {
-  test("pins non-convergence with a finite render cap", () => {
+  test("settles inline layouts within the render cap", () => {
     for (const implementation of ["component", "hook"] as const) {
       const recorder = withRecorder();
       let renders = 0;
@@ -380,20 +380,15 @@ describe.each([false, true])("guarded inline layout strict=%s", strict => {
             bailedOut: caught === LOOP_SENTINEL
           })
         );
-        expect(caught === LOOP_SENTINEL).toBe(implementation === "hook");
-        if (implementation === "hook")
-          expect(renders).toBeGreaterThan(RENDER_CAP);
+        expect(caught).toBeNull();
+        expect(renders).toBeGreaterThan(0);
+        expect(renders).toBeLessThanOrEqual(RENDER_CAP);
         recorder.step({ type: "unmount" }, () => view.unmount());
         expectGolden(
           "hook-inline-layout-render-cap",
           `${strict ? "strict" : "normal"}-${implementation}`,
           recorder.trace,
-          {
-            renderCap: RENDER_CAP,
-            expectedError: LOOP_SENTINEL,
-            knownBug:
-              "hook-inline-layout-loop: inline layout literal causes non-convergence, stopped by render cap"
-          }
+          { renderCap: RENDER_CAP }
         );
       } finally {
         consoleError.mockRestore();

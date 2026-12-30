@@ -531,6 +531,47 @@ describe("React Hooks", () => {
       { i: "b", x: 2, y: 0, w: 2, h: 2, static: false, moved: false }
     ];
 
+    it.each([false, true])("settles inline layouts (strict=%s)", strict => {
+      const onLayoutChange = jest.fn();
+      let renders = 0;
+      const { result, rerender } = renderHook(
+        ({ x, cols }) => {
+          if (++renders > 32) throw new Error("inline layout render cap");
+          return useGridLayout({
+            layout: [{ i: "a", x, y: 5, w: 1, h: 1 }],
+            cols,
+            onLayoutChange
+          });
+        },
+        {
+          initialProps: { x: 0, cols: 6 },
+          wrapper: strict ? React.StrictMode : React.Fragment
+        }
+      );
+
+      const settled = result.current.layout;
+      expect(settled[0]).toMatchObject({ x: 0, y: 0 });
+      rerender({ x: 0, cols: 6 });
+      expect(result.current.layout).toBe(settled);
+      expect(onLayoutChange).not.toHaveBeenCalled();
+
+      act(() => result.current.setLayout([{ ...settled[0]!, x: 2 }]));
+      const moved = result.current.layout;
+      rerender({ x: 0, cols: 6 });
+      expect(result.current.layout).toBe(moved);
+      expect(moved[0]?.x).toBe(2);
+      expect(onLayoutChange).toHaveBeenCalledTimes(1);
+
+      rerender({ x: 4, cols: 6 });
+      expect(result.current.layout[0]?.x).toBe(4);
+      rerender({ x: 4, cols: 3 });
+      expect(result.current.layout[0]?.x).toBe(2);
+      rerender({ x: 0, cols: 6 });
+      expect(result.current.layout).toEqual(settled);
+      expect(onLayoutChange).toHaveBeenCalledTimes(4);
+      expect(onLayoutChange).toHaveBeenLastCalledWith(settled);
+    });
+
     it("returns layout state and actions", () => {
       const { result } = renderHook(() =>
         useGridLayout({
