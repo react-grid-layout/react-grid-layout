@@ -144,14 +144,16 @@ export function useGridLayout({
   useEffect(() => {
     if (isDraggingRef.current) return;
     const prev = prevInputRef.current;
-    const sameInput =
+    const sameInput = deepEqual(propsLayout, prev.layout);
+    if (
+      sameInput &&
       cols === prev.cols &&
       maxRows === prev.maxRows &&
-      deepEqual(propsLayout, prev.layout);
-    if (sameInput && compactor === prev.compactor) return;
+      compactor === prev.compactor
+    ) {
+      return;
+    }
 
-    // A replacement may read custom options via `this`. Compare its result
-    // with the last props result so equivalent replacements keep local edits.
     const settled =
       sameInput || !deepEqual(propsLayout, prevLayoutRef.current)
         ? intake(propsLayout)
@@ -163,15 +165,18 @@ export function useGridLayout({
       maxRows,
       compactor
     };
-    if (sameInput && deepEqual(settled, prev.settled)) {
-      setLayoutState(current => {
-        if (deepEqual(current, settled)) return current;
-        const next = settle(cloneLayout(current));
-        return deepEqual(next, current) ? current : next;
-      });
+    if (!sameInput) {
+      if (settled !== prevLayoutRef.current) setLayoutState(settled);
       return;
     }
-    if (settled !== prevLayoutRef.current) setLayoutState(settled);
+
+    // Reapply raw props only if no local edit (including a batched one) intervened.
+    setLayoutState(current => {
+      const next = deepEqual(current, prev.settled)
+        ? settled
+        : settle(cloneLayout(current));
+      return deepEqual(next, current) ? current : next;
+    });
   }, [propsLayout, cols, maxRows, compactor, intake, settle]);
 
   useEffect(() => {

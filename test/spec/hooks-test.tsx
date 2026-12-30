@@ -21,6 +21,7 @@ import {
   verticalOverlapCompactor
 } from "../../src/core/compactors";
 
+import { cloneLayout } from "../../src/core/layout";
 import type { Layout } from "../../src/core/types";
 
 // Store ResizeObserver callbacks and instances for testing
@@ -571,6 +572,60 @@ describe("React Hooks", () => {
       expect(result.current.layout).toEqual(settled);
       expect(onLayoutChange).toHaveBeenCalledTimes(4);
       expect(onLayoutChange).toHaveBeenLastCalledWith(settled);
+    });
+
+    it.each([
+      [false, false],
+      [false, true],
+      [true, false],
+      [true, true]
+    ])(
+      "clamps a batched edit on column shrink (strict=%s, normalized=%s)",
+      (strict, normalized) => {
+        let renders = 0;
+        const { result, rerender } = renderHook(
+          () => {
+            if (++renders > 12) throw new Error("inline layout render cap");
+            const [cols, setCols] = React.useState(12);
+            const layout = [{ i: "a", x: 0, y: 0, w: 1, h: 1 }];
+            const grid = useGridLayout({
+              layout: normalized ? cloneLayout(layout) : layout,
+              cols,
+              compactor: verticalCompactor
+            });
+            return { ...grid, setCols };
+          },
+          { wrapper: strict ? React.StrictMode : React.Fragment }
+        );
+
+        act(() => {
+          result.current.setLayout([{ ...result.current.layout[0]!, x: 10 }]);
+          result.current.setCols(6);
+        });
+        const edited = result.current.layout;
+        expect(edited).toMatchObject([{ i: "a", x: 5, y: 0, w: 1, h: 1 }]);
+        rerender();
+        expect(result.current.layout).toBe(edited);
+      }
+    );
+
+    it("keeps edited dimensions when the new compactor moves the input", () => {
+      const item = { i: "a", x: 2, y: 0, w: 1, h: 1 };
+      const layout = [item];
+      const { result, rerender } = renderHook(() => {
+        const [compactor, setCompactor] = React.useState(verticalCompactor);
+        const grid = useGridLayout({ layout, cols: 12, compactor });
+        return { ...grid, setCompactor };
+      });
+
+      act(() => {
+        result.current.setLayout([{ ...item, w: 2, h: 3 }]);
+        result.current.setCompactor(horizontalCompactor);
+      });
+      const edited = result.current.layout;
+      expect(edited).toMatchObject([{ ...item, x: 0, w: 2, h: 3 }]);
+      rerender();
+      expect(result.current.layout).toBe(edited);
     });
 
     it("recompacts when custom compactor options change", () => {
