@@ -572,6 +572,71 @@ describe("React Hooks", () => {
       expect(onLayoutChange).toHaveBeenLastCalledWith(settled);
     });
 
+    it("recompacts when custom compactor options change", () => {
+      const compactor = {
+        type: null,
+        allowOverlap: false,
+        top: 0,
+        compact(items: Layout) {
+          return items.map(item => ({ ...item, y: this.top }));
+        }
+      };
+      const { result, rerender } = renderHook(
+        top => {
+          const replacement = { ...compactor, top };
+          return useGridLayout({
+            layout: [{ i: "a", x: 0, y: 5, w: 1, h: 1 }],
+            cols: 6,
+            compactor: replacement
+          });
+        },
+        { initialProps: 0 }
+      );
+
+      expect(result.current.layout[0]?.y).toBe(0);
+      rerender(2);
+      expect(result.current.layout[0]?.y).toBe(2);
+      act(() =>
+        result.current.setLayout([{ ...result.current.layout[0]!, x: 1 }])
+      );
+      const moved = result.current.layout;
+      rerender(2);
+      expect(result.current.layout).toBe(moved);
+      expect(moved[0]?.x).toBe(1);
+    });
+
+    it("keeps local edits with fresh compactor methods in StrictMode", () => {
+      let renders = 0;
+      const { result, rerender } = renderHook(
+        () => {
+          if (++renders > 32) throw new Error("compactor render cap");
+          const compactor = {
+            type: null,
+            allowOverlap: false,
+            options: { top: 2 },
+            compact(items: Layout) {
+              return items.map(item => ({ ...item, y: this.options.top }));
+            }
+          };
+          return useGridLayout({
+            layout: [{ i: "a", x: 0, y: 5, w: 1, h: 1 }],
+            cols: 6,
+            compactor
+          });
+        },
+        { wrapper: React.StrictMode }
+      );
+
+      expect(result.current.layout[0]?.y).toBe(2);
+      act(() =>
+        result.current.setLayout([{ ...result.current.layout[0]!, x: 1 }])
+      );
+      const moved = result.current.layout;
+      rerender();
+      expect(result.current.layout).toBe(moved);
+      expect(moved[0]?.x).toBe(1);
+    });
+
     it("returns layout state and actions", () => {
       const { result } = renderHook(() =>
         useGridLayout({

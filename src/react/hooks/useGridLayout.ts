@@ -129,6 +129,7 @@ export function useGridLayout({
   // Raw props can differ from the settled layout even on the first render.
   const prevInputRef = useRef({
     layout: null as Layout | null,
+    settled: layout,
     cols,
     maxRows,
     compactor
@@ -143,17 +144,28 @@ export function useGridLayout({
   useEffect(() => {
     if (isDraggingRef.current) return;
     const prev = prevInputRef.current;
-    if (
+    const sameInput =
       cols === prev.cols &&
       maxRows === prev.maxRows &&
-      sameCompactor(compactor, prev.compactor) &&
-      deepEqual(propsLayout, prev.layout)
-    )
-      return;
+      deepEqual(propsLayout, prev.layout);
+    if (sameInput && compactor === prev.compactor) return;
 
-    prevInputRef.current = { layout: propsLayout, cols, maxRows, compactor };
-    if (!deepEqual(propsLayout, prevLayoutRef.current)) setLayout(propsLayout);
-  }, [propsLayout, cols, maxRows, compactor, setLayout]);
+    // A replacement may read custom options via `this`. Compare its result
+    // with the last props result so equivalent replacements keep local edits.
+    const settled =
+      sameInput || !deepEqual(propsLayout, prevLayoutRef.current)
+        ? intake(propsLayout)
+        : prevLayoutRef.current;
+    prevInputRef.current = {
+      layout: propsLayout,
+      settled,
+      cols,
+      maxRows,
+      compactor
+    };
+    if (sameInput && deepEqual(settled, prev.settled)) return;
+    if (settled !== prevLayoutRef.current) setLayoutState(settled);
+  }, [propsLayout, cols, maxRows, compactor, intake]);
 
   useEffect(() => {
     if (deepEqual(layout, prevLayoutRef.current)) return;
