@@ -620,6 +620,31 @@ describe("React Hooks", () => {
       expect(result.current.layout[0]?.x).toBe(0);
     });
 
+    it.each([false, true])(
+      "recompacts the latest batched edit (strict=%s)",
+      strict => {
+        const item = { i: "a", x: 0, y: 0, w: 1, h: 2 };
+        const layout = [item];
+        const { result } = renderHook(
+          () => {
+            const [compactor, setCompactor] = React.useState(verticalCompactor);
+            const grid = useGridLayout({ layout, cols: 6, compactor });
+            return { ...grid, setCompactor };
+          },
+          { wrapper: strict ? React.StrictMode : React.Fragment }
+        );
+
+        act(() => result.current.setLayout([{ ...item, x: 2, h: 1 }]));
+        expect(result.current.layout[0]).toMatchObject({ x: 2, h: 1 });
+
+        act(() => {
+          result.current.setLayout([{ ...item, x: 3 }]);
+          result.current.setCompactor(horizontalCompactor);
+        });
+        expect(result.current.layout[0]).toMatchObject(item);
+      }
+    );
+
     it("keeps local edits with fresh compactor methods in StrictMode", () => {
       let renders = 0;
       const { result, rerender } = renderHook(

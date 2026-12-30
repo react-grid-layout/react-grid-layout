@@ -164,10 +164,11 @@ export function useGridLayout({
       compactor
     };
     if (sameInput && deepEqual(settled, prev.settled)) {
-      const local = prevLayoutRef.current;
-      if (deepEqual(local, settled)) return;
-      const next = settle(cloneLayout(local));
-      if (!deepEqual(next, local)) setLayoutState(next);
+      setLayoutState(current => {
+        if (deepEqual(current, settled)) return current;
+        const next = settle(cloneLayout(current));
+        return deepEqual(next, current) ? current : next;
+      });
       return;
     }
     if (settled !== prevLayoutRef.current) setLayoutState(settled);
