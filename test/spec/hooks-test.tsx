@@ -17,9 +17,11 @@ import {
 
 import {
   horizontalCompactor,
+  verticalCompactor,
   verticalOverlapCompactor
 } from "../../src/core/compactors";
 
+import { cloneLayout } from "../../src/core/layout";
 import type { Layout } from "../../src/core/types";
 
 // Store ResizeObserver callbacks and instances for testing
@@ -530,6 +532,205 @@ describe("React Hooks", () => {
       { i: "a", x: 0, y: 0, w: 2, h: 2, static: false, moved: false },
       { i: "b", x: 2, y: 0, w: 2, h: 2, static: false, moved: false }
     ];
+
+    it.each([false, true])("settles inline layouts (strict=%s)", strict => {
+      const onLayoutChange = jest.fn();
+      let renders = 0;
+      const { result, rerender } = renderHook(
+        ({ x, cols }) => {
+          if (++renders > 32) throw new Error("inline layout render cap");
+          return useGridLayout({
+            layout: [{ i: "a", x, y: 5, w: 1, h: 1 }],
+            cols,
+            onLayoutChange
+          });
+        },
+        {
+          initialProps: { x: 0, cols: 6 },
+          wrapper: strict ? React.StrictMode : React.Fragment
+        }
+      );
+
+      const settled = result.current.layout;
+      expect(settled[0]).toMatchObject({ x: 0, y: 0 });
+      rerender({ x: 0, cols: 6 });
+      expect(result.current.layout).toBe(settled);
+      expect(onLayoutChange).not.toHaveBeenCalled();
+
+      act(() => result.current.setLayout([{ ...settled[0]!, x: 2 }]));
+      const moved = result.current.layout;
+      rerender({ x: 0, cols: 6 });
+      expect(result.current.layout).toBe(moved);
+      expect(moved[0]?.x).toBe(2);
+      expect(onLayoutChange).toHaveBeenCalledTimes(1);
+
+      rerender({ x: 4, cols: 6 });
+      expect(result.current.layout[0]?.x).toBe(4);
+      rerender({ x: 4, cols: 3 });
+      expect(result.current.layout[0]?.x).toBe(2);
+      rerender({ x: 0, cols: 6 });
+      expect(result.current.layout).toEqual(settled);
+      expect(onLayoutChange).toHaveBeenCalledTimes(4);
+      expect(onLayoutChange).toHaveBeenLastCalledWith(settled);
+    });
+
+    it.each([
+      [false, false],
+      [false, true],
+      [true, false],
+      [true, true]
+    ])(
+      "clamps a batched edit on column shrink (strict=%s, normalized=%s)",
+      (strict, normalized) => {
+        let renders = 0;
+        const { result, rerender } = renderHook(
+          () => {
+            if (++renders > 12) throw new Error("inline layout render cap");
+            const [cols, setCols] = React.useState(12);
+            const layout = [{ i: "a", x: 0, y: 0, w: 1, h: 1 }];
+            const grid = useGridLayout({
+              layout: normalized ? cloneLayout(layout) : layout,
+              cols,
+              compactor: verticalCompactor
+            });
+            return { ...grid, setCols };
+          },
+          { wrapper: strict ? React.StrictMode : React.Fragment }
+        );
+
+        act(() => {
+          result.current.setLayout([{ ...result.current.layout[0]!, x: 10 }]);
+          result.current.setCols(6);
+        });
+        const edited = result.current.layout;
+        expect(edited).toMatchObject([{ i: "a", x: 5, y: 0, w: 1, h: 1 }]);
+        rerender();
+        expect(result.current.layout).toBe(edited);
+      }
+    );
+
+    it("keeps edited dimensions when the new compactor moves the input", () => {
+      const item = { i: "a", x: 2, y: 0, w: 1, h: 1 };
+      const layout = [item];
+      const { result, rerender } = renderHook(() => {
+        const [compactor, setCompactor] = React.useState(verticalCompactor);
+        const grid = useGridLayout({ layout, cols: 12, compactor });
+        return { ...grid, setCompactor };
+      });
+
+      act(() => {
+        result.current.setLayout([{ ...item, w: 2, h: 3 }]);
+        result.current.setCompactor(horizontalCompactor);
+      });
+      const edited = result.current.layout;
+      expect(edited).toMatchObject([{ ...item, x: 0, w: 2, h: 3 }]);
+      rerender();
+      expect(result.current.layout).toBe(edited);
+    });
+
+    it("recompacts when custom compactor options change", () => {
+      const compactor = {
+        type: null,
+        allowOverlap: false,
+        top: 0,
+        compact(items: Layout) {
+          return items.map(item => ({ ...item, y: this.top }));
+        }
+      };
+      const { result, rerender } = renderHook(
+        top => {
+          const replacement = { ...compactor, top };
+          return useGridLayout({
+            layout: [{ i: "a", x: 0, y: 5, w: 1, h: 1 }],
+            cols: 6,
+            compactor: replacement
+          });
+        },
+        { initialProps: 0 }
+      );
+
+      expect(result.current.layout[0]?.y).toBe(0);
+      rerender(2);
+      expect(result.current.layout[0]?.y).toBe(2);
+      act(() =>
+        result.current.setLayout([{ ...result.current.layout[0]!, x: 1 }])
+      );
+      const moved = result.current.layout;
+      rerender(2);
+      expect(result.current.layout).toBe(moved);
+      expect(moved[0]?.x).toBe(1);
+    });
+
+    it("recompacts local edits when compactors agree on the input", () => {
+      const layout = [{ i: "a", x: 0, y: 0, w: 1, h: 1 }];
+      const { result, rerender } = renderHook(
+        compactor => useGridLayout({ layout, cols: 6, compactor }),
+        { initialProps: verticalCompactor }
+      );
+
+      act(() => result.current.setLayout([{ ...layout[0]!, x: 2 }]));
+      expect(result.current.layout[0]?.x).toBe(2);
+
+      rerender(horizontalCompactor);
+      expect(result.current.layout[0]?.x).toBe(0);
+    });
+
+    it.each([false, true])(
+      "recompacts the latest batched edit (strict=%s)",
+      strict => {
+        const item = { i: "a", x: 0, y: 0, w: 1, h: 2 };
+        const layout = [item];
+        const { result } = renderHook(
+          () => {
+            const [compactor, setCompactor] = React.useState(verticalCompactor);
+            const grid = useGridLayout({ layout, cols: 6, compactor });
+            return { ...grid, setCompactor };
+          },
+          { wrapper: strict ? React.StrictMode : React.Fragment }
+        );
+
+        act(() => result.current.setLayout([{ ...item, x: 2, h: 1 }]));
+        expect(result.current.layout[0]).toMatchObject({ x: 2, h: 1 });
+
+        act(() => {
+          result.current.setLayout([{ ...item, x: 3 }]);
+          result.current.setCompactor(horizontalCompactor);
+        });
+        expect(result.current.layout[0]).toMatchObject(item);
+      }
+    );
+
+    it("keeps local edits with fresh compactor methods in StrictMode", () => {
+      let renders = 0;
+      const { result, rerender } = renderHook(
+        () => {
+          if (++renders > 32) throw new Error("compactor render cap");
+          const compactor = {
+            type: null,
+            allowOverlap: false,
+            options: { top: 2 },
+            compact(items: Layout) {
+              return items.map(item => ({ ...item, y: this.options.top }));
+            }
+          };
+          return useGridLayout({
+            layout: [{ i: "a", x: 0, y: 5, w: 1, h: 1 }],
+            cols: 6,
+            compactor
+          });
+        },
+        { wrapper: React.StrictMode }
+      );
+
+      expect(result.current.layout[0]?.y).toBe(2);
+      act(() =>
+        result.current.setLayout([{ ...result.current.layout[0]!, x: 1 }])
+      );
+      const moved = result.current.layout;
+      rerender();
+      expect(result.current.layout).toBe(moved);
+      expect(moved[0]?.x).toBe(1);
+    });
 
     it("returns layout state and actions", () => {
       const { result } = renderHook(() =>

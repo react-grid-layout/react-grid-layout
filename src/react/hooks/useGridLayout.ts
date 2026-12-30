@@ -126,6 +126,14 @@ export function useGridLayout({
   const [dragState, setDragState] = useState(IDLE_DRAG);
   const [resizeState, setResizeState] = useState(IDLE_RESIZE);
   const [dropState, setDropState] = useState(IDLE_DROP);
+  // Raw props can differ from the settled layout even on the first render.
+  const prevInputRef = useRef({
+    layout: null as Layout | null,
+    settled: layout,
+    cols,
+    maxRows,
+    compactor
+  });
   const prevLayoutRef = useRef<Layout>(layout);
 
   const setLayout = useCallback(
@@ -135,8 +143,41 @@ export function useGridLayout({
 
   useEffect(() => {
     if (isDraggingRef.current) return;
-    if (!deepEqual(propsLayout, prevLayoutRef.current)) setLayout(propsLayout);
-  }, [propsLayout, setLayout]);
+    const prev = prevInputRef.current;
+    const sameInput = deepEqual(propsLayout, prev.layout);
+    if (
+      sameInput &&
+      cols === prev.cols &&
+      maxRows === prev.maxRows &&
+      compactor === prev.compactor
+    ) {
+      return;
+    }
+
+    const settled =
+      sameInput || !deepEqual(propsLayout, prevLayoutRef.current)
+        ? intake(propsLayout)
+        : prevLayoutRef.current;
+    prevInputRef.current = {
+      layout: propsLayout,
+      settled,
+      cols,
+      maxRows,
+      compactor
+    };
+    if (!sameInput) {
+      if (settled !== prevLayoutRef.current) setLayoutState(settled);
+      return;
+    }
+
+    // Reapply raw props only if no local edit (including a batched one) intervened.
+    setLayoutState(current => {
+      const next = deepEqual(current, prev.settled)
+        ? settled
+        : settle(cloneLayout(current));
+      return deepEqual(next, current) ? current : next;
+    });
+  }, [propsLayout, cols, maxRows, compactor, intake, settle]);
 
   useEffect(() => {
     if (deepEqual(layout, prevLayoutRef.current)) return;
