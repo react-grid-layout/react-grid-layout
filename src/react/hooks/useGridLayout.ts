@@ -163,9 +163,15 @@ export function useGridLayout({
       maxRows,
       compactor
     };
-    if (sameInput && deepEqual(settled, prev.settled)) return;
+    if (sameInput && deepEqual(settled, prev.settled)) {
+      const local = prevLayoutRef.current;
+      if (deepEqual(local, settled)) return;
+      const next = settle(cloneLayout(local));
+      if (!deepEqual(next, local)) setLayoutState(next);
+      return;
+    }
     if (settled !== prevLayoutRef.current) setLayoutState(settled);
-  }, [propsLayout, cols, maxRows, compactor, intake]);
+  }, [propsLayout, cols, maxRows, compactor, intake, settle]);
 
   useEffect(() => {
     if (deepEqual(layout, prevLayoutRef.current)) return;

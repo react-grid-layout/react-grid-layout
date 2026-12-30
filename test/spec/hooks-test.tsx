@@ -17,6 +17,7 @@ import {
 
 import {
   horizontalCompactor,
+  verticalCompactor,
   verticalOverlapCompactor
 } from "../../src/core/compactors";
 
@@ -603,6 +604,20 @@ describe("React Hooks", () => {
       rerender(2);
       expect(result.current.layout).toBe(moved);
       expect(moved[0]?.x).toBe(1);
+    });
+
+    it("recompacts local edits when compactors agree on the input", () => {
+      const layout = [{ i: "a", x: 0, y: 0, w: 1, h: 1 }];
+      const { result, rerender } = renderHook(
+        compactor => useGridLayout({ layout, cols: 6, compactor }),
+        { initialProps: verticalCompactor }
+      );
+
+      act(() => result.current.setLayout([{ ...layout[0]!, x: 2 }]));
+      expect(result.current.layout[0]?.x).toBe(2);
+
+      rerender(horizontalCompactor);
+      expect(result.current.layout[0]?.x).toBe(0);
     });
 
     it("keeps local edits with fresh compactor methods in StrictMode", () => {
