@@ -72,8 +72,26 @@ export function useContainerWidth({
     setMounted(true);
   }, [commit]);
 
+  const observed = useRef<HTMLDivElement | null>(null);
+  const stop = useRef<(() => void) | null>(null);
+
+  // Drop pending work on unmount or before changing the debounce policy.
+  useEffect(() => {
+    return () => {
+      stop.current?.();
+      stop.current = null;
+      observed.current = null;
+    };
+  }, [debounceTimeout]);
+
+  // React assigns object refs during commit. Check after every render, but
+  // keep the observer (and any pending debounce) while the node is unchanged.
   useEffect(() => {
     const node = containerRef.current;
+    if (node === observed.current) return;
+    stop.current?.();
+    stop.current = null;
+    observed.current = node;
     if (!node) return;
     measureWidth();
     if (typeof ResizeObserver === "undefined") return;
@@ -100,12 +118,12 @@ export function useContainerWidth({
     });
     observer.observe(node);
 
-    return () => {
+    stop.current = () => {
       if (rafId !== null) cancelAnimationFrame(rafId);
       window.clearTimeout(timer);
       observer.disconnect();
     };
-  }, [measureWidth, commit, debounceTimeout, mounted]);
+  });
 
   return { width, mounted, containerRef, measureWidth };
 }
