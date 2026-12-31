@@ -240,6 +240,51 @@ describe("React Hooks", () => {
       expect(widthChanges).toContain(800);
     });
 
+    function SwappableContainer({
+      id,
+      debounceTimeout
+    }: {
+      id?: string;
+      debounceTimeout?: number;
+    }) {
+      const { width, mounted, containerRef } = useContainerWidth({
+        measureBeforeMount: true,
+        debounceTimeout
+      });
+      return id ? (
+        <div
+          key={id}
+          ref={containerRef}
+          style={{ width: id === "a" ? 480 : 640 }}
+        >
+          {mounted ? width : "pending"}
+        </div>
+      ) : null;
+    }
+
+    it("measures a container that first appears after mount", () => {
+      const { rerender, container } = render(<SwappableContainer />);
+      rerender(<SwappableContainer id="b" />);
+      expect(container.textContent).toBe("640");
+      act(() => resizeObserverInstances[0]!.triggerResize(720));
+      expect(container.textContent).toBe("720");
+    });
+
+    it("moves observation to a replacement node and stops when it disappears", () => {
+      const { container, rerender } = render(<SwappableContainer id="a" />);
+      const first = resizeObserverInstances[0]!;
+      expect(container.textContent).toBe("480");
+      rerender(<SwappableContainer id="b" />);
+      expect(first.observedNodes).toHaveLength(0);
+      expect(container.textContent).toBe("640");
+      const second = resizeObserverInstances[1]!;
+      expect(second.observedNodes).toEqual([container.firstChild]);
+      act(() => second.triggerResize(790));
+      expect(container.textContent).toBe("790");
+      rerender(<SwappableContainer />);
+      expect(second.observedNodes).toHaveLength(0);
+    });
+
     it("disconnects ResizeObserver on unmount", () => {
       const onWidthChange = jest.fn();
       const { unmount } = render(
@@ -493,6 +538,26 @@ describe("React Hooks", () => {
         });
         expect(onWidthChange.mock.calls.length).toBe(baseline + 1);
         expect(onWidthChange.mock.calls[baseline]?.[0]).toBe(202);
+      });
+
+      it("keeps pending updates on rerender but cancels them when the node changes", () => {
+        const { container, rerender } = render(
+          <SwappableContainer debounceTimeout={100} id="a" />
+        );
+        const first = resizeObserverInstances[0]!;
+        act(() => first.triggerResize(800));
+        rerender(<SwappableContainer debounceTimeout={100} id="a" />);
+        act(() => {
+          jest.advanceTimersByTime(100);
+        });
+        expect(container.textContent).toBe("800");
+
+        act(() => first.triggerResize(900));
+        rerender(<SwappableContainer debounceTimeout={100} id="b" />);
+        act(() => {
+          jest.advanceTimersByTime(100);
+        });
+        expect(container.textContent).toBe("640");
       });
 
       it("never commits after unmount with a pending debounce timer", () => {
