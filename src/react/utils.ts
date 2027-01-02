@@ -1,5 +1,7 @@
 import React, {
   useCallback,
+  useEffect,
+  useLayoutEffect,
   useRef,
   type ReactElement,
   type ReactNode
@@ -12,12 +14,17 @@ import { boundLayoutInput } from "../core/validation.js";
 export const cx = (...names: unknown[]): string =>
   names.filter(Boolean).join(" ");
 
-/** A callback with a stable identity that always runs the latest closure. */
+const useCommitEffect =
+  typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+/** A stable callback that runs the latest committed closure. */
 export function useEvent<A extends unknown[], R>(
   fn: (...args: A) => R
 ): (...args: A) => R {
   const ref = useRef(fn);
-  ref.current = fn;
+  useCommitEffect(() => {
+    ref.current = fn;
+  }, [fn]);
   return useCallback((...args: A) => ref.current(...args), []);
 }
 
