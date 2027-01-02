@@ -153,6 +153,28 @@ describe.each(modes)("#2303 live interaction: $name", mode => {
   });
 });
 
+it("calls the latest onResizeStart when children stay the same", () => {
+  const initial = jest.fn();
+  const latest = jest.fn();
+  const props = {
+    width: 1200,
+    layout: [{ i: "a", x: 0, y: 0, w: 2, h: 2 }],
+    children: <div key="a">a</div>
+  };
+  const { container, rerender } = render(
+    <GridLayout {...props} onResizeStart={initial} />
+  );
+  rerender(<GridLayout {...props} onResizeStart={latest} />);
+
+  const handle = container.querySelector(".react-resizable-handle-se")!;
+  mouse(handle, "mousedown", 0, 0);
+  mouse(document, "mousemove", 10, 10);
+  mouse(document, "mouseup", 10, 10);
+
+  expect(initial).not.toHaveBeenCalled();
+  expect(latest).toHaveBeenCalledTimes(1);
+});
+
 it("keeps unchanged idle GridItems memoized", () => {
   const calcStyle = jest.fn(transformStrategy.calcStyle);
   const props = {

@@ -259,14 +259,8 @@ describe("React lifecycle golden traces", () => {
     );
   });
 
-  it("calls the old drag-start closure after a callback-only rerender", () => {
-    const fixture = mountGrid({
-      variant: free,
-      layout: pair,
-      handlers: {
-        onDragStart: () => fixture.recorder.note({ consumer: "initial" })
-      }
-    });
+  it("calls the latest drag-start closure after a callback-only rerender", () => {
+    const fixture = mountGrid({ variant: free, layout: pair });
     const recordedStart = fixture.recorder.props.onDragStart;
     fixture.rerenderProps({
       onDragStart: (...args: any[]) => {
@@ -276,12 +270,8 @@ describe("React lifecycle golden traces", () => {
     });
     drag(fixture, "a", [[110, 0]]);
     const notes = fixture.recorder.trace.flatMap(frame => frame.notes ?? []);
-    expect(notes).toEqual([{ consumer: "initial" }]);
-    finish(
-      fixture,
-      "memo-ignored-drag-start-callback",
-      "memo-ignored-props: callback-only onDragStart changes retain the previous consumer closure"
-    );
+    expect(notes).toEqual([{ consumer: "replacement" }]);
+    finish(fixture, "memo-ignored-drag-start-callback");
   });
 
   it("fires one layout change when Responsive changes compactor type", () => {
